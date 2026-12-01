@@ -17,9 +17,12 @@ from xcookie.vcs.url import GitURL
 class SecretRotator:
     """Rotate configured CI secrets for an existing xcookie repository."""
 
-    def __init__(self, config: Any) -> None:
+    def __init__(self, config: Any, *, backend: str = 'all') -> None:
+        if backend not in {'all', 'github', 'gitlab'}:
+            raise ValueError(f'Unknown secret rotation backend: {backend!r}')
         self.config = config
         self.repodir = ub.Path(config['repodir'])
+        self.backend = backend
 
     @staticmethod
     def _github_repo_from_url(url: str) -> str | None:
@@ -142,10 +145,32 @@ class SecretRotator:
 
     def _secret_rotation_backends(self) -> list[dict[str, Any]]:
         """Determine the CI backends whose secrets should be rotated."""
-        tags = self.config['tags']
-        backends = []
+        tags = set(self.config['tags'])
+        configured = []
+        if {'github', 'erotemic', 'pyutils'} & tags:
+            configured.append('github')
+        if {'gitlab', 'kitware'} & tags:
+            configured.append('gitlab')
+        if not configured:
+            raise ValueError(
+                'No known CI backend in tags; expected one of '
+                '{github, erotemic, pyutils, gitlab, kitware}. '
+                f'Got tags={sorted(tags)!r}'
+            )
+        if self.backend == 'all':
+            selected = configured
+        elif self.backend in configured:
+            selected = [self.backend]
+        else:
+            raise ValueError(
+                f'Secret rotation backend {self.backend!r} is not configured; '
+                f'available backends: {configured!r}'
+            )
 
-        if {'github', 'erotemic', 'pyutils'} & set(tags):
+        # Select before resolving credentials and remotes: problems with
+        # an unselected provider must not prevent rotation on the other.
+        backends = []
+        if 'github' in selected:
             backends.append(
                 {
                     'name': 'github',
@@ -157,7 +182,7 @@ class SecretRotator:
                 }
             )
 
-        if {'gitlab', 'kitware'} & set(tags):
+        if 'gitlab' in selected:
             backends.append(
                 {
                     'name': 'gitlab',
@@ -168,12 +193,6 @@ class SecretRotator:
                 }
             )
 
-        if not backends:
-            raise Exception(
-                'No known CI backend in tags; expected one of '
-                '{github, erotemic, pyutils, gitlab, kitware}. '
-                f'Got tags={tags!r}'
-            )
         return backends
 
     def rotate_secrets(self) -> None:
@@ -262,5 +281,11 @@ class SecretRotator:
                 script.sync().submit(f'{upload_secret_cmd}', log=False)
 
         script.rprint()
+        if self.backend != 'all' and enable_gpg and not use_direct_gpg:
+            print(
+                'Note: encrypted_repo GPG rotation rewrites shared local '
+                'encrypted key artifacts. Other CI backends using those '
+                'artifacts may need a matching CI_SECRET.'
+            )
         if self.config.confirm('Ready to rotate secrets?'):
             script.run()

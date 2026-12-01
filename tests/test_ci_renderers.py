@@ -650,3 +650,27 @@ def test_github_workspace_publish_requires_trusted_publishing(tmp_path):
 
     with pytest.raises(ValueError, match='trusted publishing'):
         self.build_github_actions_release()
+
+
+@pytest.mark.parametrize('provider', ['github', 'gitlab'])
+def test_typecheck_rendering_with_optional_deps_and_versions(tmp_path, provider):
+    (tmp_path / 'pyproject.toml').write_text(
+        '[project.optional-dependencies]\ntests = []\noptional = []\n'
+    )
+    self = _make_applier(
+        tmp_path,
+        tags=[provider, 'purepy', 'mypy'],
+        use_pyproject_requirements=True,
+        typecheck_extra_paths=['tests/typecheck/public_api.py'],
+    )
+    self.config['linter'] = True
+    self.config['typecheck_python_versions'] = ['3.10', '3.14', '3.10']
+    if provider == 'github':
+        text = self.build_github_actions_tests()
+    else:
+        text = self.build_gitlab_ci()
+    assert 'pip install --prefer-binary -e ".[tests,optional]"' in text
+    targets = './demo_pkg ./tests/typecheck/public_api.py'
+    for version in ['3.10', '3.14']:
+        assert text.count(f'ty check --python-version {version} {targets}') == 1
+        assert text.count(f'mypy --python-version {version} {targets}') == 1

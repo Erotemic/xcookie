@@ -173,3 +173,53 @@ def test_secret_rotation_preserves_explicit_gh_repo(monkeypatch, tmp_path):
             env={**os.environ, 'GH_REPO': initial},
         )
         assert result.stdout == expected
+
+
+@pytest.mark.parametrize('backend', ['github', 'gitlab', 'all'])
+def test_selected_backend_controls_upload_plan(monkeypatch, tmp_path, backend):
+    config = _config(tmp_path, tags=('github', 'erotemic', 'gitlab', 'kitware'))
+    config['ci_pypi_trusted_publishing'] = False
+    original_tags = config['tags'].copy()
+    queue = MagicMock()
+    queue.sync.return_value = queue
+    queue.submit.return_value = queue
+    monkeypatch.setattr(secrets_mod, 'make_command_queue', lambda **kw: queue)
+    SecretRotator(config, backend=backend).rotate_secrets()
+    script = '\n'.join(call.args[0] for call in queue.submit.call_args_list)
+    github = backend in {'github', 'all'}
+    gitlab = backend in {'gitlab', 'all'}
+    assert ('setup_package_environs_github_erotemic' in script) == github
+    assert ('upload_github_gpg_secrets' in script) == github
+    assert ('upload_github_secrets direct_gpg' in script) == github
+    assert ('setup_package_environs_gitlab_kitware' in script) == gitlab
+    assert ('upload_gitlab_gpg_secrets' in script) == gitlab
+    assert ('upload_gitlab_repo_secrets direct_gpg' in script) == gitlab
+    assert ('GH_REPO' in script) == github
+    assert config['tags'] == original_tags
+    assert queue.run.called
+
+
+def test_gitlab_only_does_not_resolve_ambiguous_github_remotes(
+    monkeypatch, tmp_path
+):
+    monkeypatch.delenv('GH_REPO', raising=False)
+    _add_remotes(tmp_path, {
+        'origin': 'https://github.com/owner-one/ubelt',
+        'mirror': 'https://github.com/owner-two/ubelt',
+    })
+    config = _config(tmp_path, tags=('github', 'gitlab'))
+    rotator = SecretRotator(config, backend='gitlab')
+    assert [b['name'] for b in rotator._secret_rotation_backends()] == ['gitlab']
+    with pytest.raises(ValueError, match='Ambiguous GitHub targets'):
+        SecretRotator(config)._secret_rotation_backends()
+
+
+@pytest.mark.parametrize('backend', ['gitlab', 'invalid'])
+def test_unavailable_backend_fails_before_creating_queue(
+    monkeypatch, tmp_path, backend
+):
+    queue_factory = MagicMock()
+    monkeypatch.setattr(secrets_mod, 'make_command_queue', queue_factory)
+    with pytest.raises(ValueError, match='backend'):
+        SecretRotator(_config(tmp_path), backend=backend).rotate_secrets()
+    queue_factory.assert_not_called()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 import ubelt as ub
 
 
@@ -77,7 +78,17 @@ def test_modal_version_matches_package_version(capsys) -> None:
     assert captured.out.strip() == xcookie.__version__
 
 
-def test_rotate_secrets_dispatches_as_separate_action(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    'command, backend_args, expected_backend',
+    [
+        ('rotate-secrets', [], 'all'),
+        ('secrets', ['--backend=github'], 'github'),
+        ('secrets', ['--backend=gitlab'], 'gitlab'),
+    ],
+)
+def test_rotate_secrets_dispatches_as_separate_action(
+    monkeypatch, command, backend_args, expected_backend
+) -> None:
     from xcookie.cli import XCookieCLI
     from xcookie.main import XCookieConfig
     from xcookie.secrets import SecretRotator
@@ -92,6 +103,7 @@ def test_rotate_secrets_dispatches_as_separate_action(monkeypatch) -> None:
 
     def fake_rotate(self):
         rotated['repodir'] = self.repodir
+        rotated['backend'] = self.backend
 
     monkeypatch.setattr(
         XCookieConfig, 'load_from_cli_and_pyproject', classmethod(fake_load)
@@ -99,7 +111,7 @@ def test_rotate_secrets_dispatches_as_separate_action(monkeypatch) -> None:
     monkeypatch.setattr(SecretRotator, 'rotate_secrets', fake_rotate)
 
     result = XCookieCLI.main(
-        argv=['rotate-secrets', 'demo-repo', '--yes'],
+        argv=[command, 'demo-repo', '--yes', *backend_args],
         autocomplete=False,
     )
 
@@ -113,6 +125,7 @@ def test_rotate_secrets_dispatches_as_separate_action(monkeypatch) -> None:
         },
     }
     assert str(rotated['repodir']) == 'demo-repo'
+    assert rotated['backend'] == expected_backend
 
 
 def test_refresh_docs_dispatches_as_separate_action(monkeypatch) -> None:

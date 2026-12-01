@@ -277,6 +277,7 @@ def test_pyproject_preserves_workspace_and_typecheck_settings(tmp_path):
                         'repo_name': 'demo_mod',
                         'min_python': '3.11',
                         'typecheck_install_extras': ['tests', 'helm'],
+                        'typecheck_python_versions': ['3.11', '3.14'],
                         'workspace_members': ['packages/demo-theory'],
                         'workspace_sync_versions': True,
                     }
@@ -312,5 +313,26 @@ version = "2.0.0"
     data = toml.loads((applier.staging_dpath / 'pyproject.toml').read_text())
     block = data['tool']['xcookie']
     assert block['typecheck_install_extras'] == ['tests', 'helm']
+    assert block['typecheck_python_versions'] == ['3.11', '3.14']
     assert block['workspace_members'] == ['packages/demo-theory']
     assert block['workspace_sync_versions'] is True
+
+
+def test_typecheck_settings_persist_only_when_explicit(tmp_path):
+    from xcookie.builders.pyproject import _build_xcookie_tool_config
+    from xcookie.main import TemplateApplier, XCookieConfig
+
+    config = XCookieConfig(
+        repodir=tmp_path,
+        tags=['github', 'purepy'],
+        interactive=False,
+    )
+    applier = TemplateApplier(config)
+    default = _build_xcookie_tool_config(applier, {})
+    assert 'typecheck_install_extras' not in default
+    assert 'typecheck_python_versions' not in default
+    config['typecheck_install_extras'] = ['tests']
+    config['typecheck_python_versions'] = ['3.10', '3.14']
+    explicit = _build_xcookie_tool_config(applier, {})
+    assert explicit['typecheck_install_extras'] == ['tests']
+    assert explicit['typecheck_python_versions'] == ['3.10', '3.14']

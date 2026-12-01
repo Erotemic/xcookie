@@ -7,6 +7,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## Version 0.5.3 - Unreleased
 
+### Added
+* ``xcookie secrets --backend=github`` and ``--backend=gitlab`` select a
+  single configured CI provider; the default ``all`` preserves existing rotation.
+* ``typecheck_python_versions`` configures explicit Python target versions for
+  generated root type-checking jobs on GitHub and GitLab.
+
+### Fixed
+* Type-checking jobs install available ``tests`` and ``optional`` dependency
+  groups by default so optional imports resolve. Explicit overrides and the
+  minimal-dependency runtime test variants are unchanged.
+
 
 ## Version 0.5.2 - Released 2026-11-18
 

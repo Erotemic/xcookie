@@ -30,6 +30,8 @@ VariantKey = Literal[
     'minimal-strict',
     'full-strict',
 ]
+DEFAULT_TYPECHECK_INSTALL_EXTRAS = ('tests', 'optional')
+
 DependencyMode = Literal['loose', 'strict']
 TestScope = Literal['minimal', 'full']
 
@@ -459,6 +461,7 @@ class CIPlan:
     ci_artifacts: tuple[CIArtifact, ...]
     ci_source_checks: tuple[CISourceCheck, ...]
     workspace_members: tuple[WorkspaceMember, ...]
+    typecheck_python_versions: tuple[str, ...] = ()
 
     def variants_by_key(self) -> dict[VariantKey, TestVariant]:
         return {variant.key: variant for variant in self.test_variants}
@@ -887,9 +890,18 @@ def make_ci_plan(self: Any) -> CIPlan:
     )
 
     configured_typecheck_extras = self.config.get(
-        'typecheck_install_extras', ['tests']
+        'typecheck_install_extras', DEFAULT_TYPECHECK_INSTALL_EXTRAS
     )
     desired_typecheck_extras = _as_list(configured_typecheck_extras)
+    typecheck_python_versions = _unique(
+        _as_list(self.config.get('typecheck_python_versions', []))
+    )
+    for version in typecheck_python_versions:
+        if re.fullmatch(r'[0-9]+\.[0-9]+', version) is None:
+            raise ValueError(
+                'typecheck_python_versions entries must be major.minor '
+                f'strings, got {version!r}'
+            )
     if use_pyproject_requirements:
         desired_sdist_extras = ['tests']
         if 'cv2' in self.tags:
@@ -916,6 +928,7 @@ def make_ci_plan(self: Any) -> CIPlan:
         test_variants=tuple(variants),
         active_test_variants=active_variants,
         typecheck_extras=tuple(typecheck_extras),
+        typecheck_python_versions=typecheck_python_versions,
         sdist_test_extras=tuple(sdist_test_extras),
         ci_artifacts=load_ci_artifacts(self.config),
         ci_source_checks=load_ci_source_checks(self.config),

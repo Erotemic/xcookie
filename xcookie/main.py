@@ -86,6 +86,7 @@ import ubelt as ub
 from packaging.version import parse as Version
 
 from xcookie._vendor.xdev import difftext
+from xcookie.builders.ci_plan import DEFAULT_TYPECHECK_INSTALL_EXTRAS
 from xcookie.patch_plan import PatchPlan, SearchPattern, render_patch_plan
 from xcookie.resolved_config import resolve_xcookie_config
 from xcookie.staging import apply_template_context
@@ -260,7 +261,7 @@ class XCookieConfig(kwconf.Config):
             ),
         ),
         'typecheck_install_extras': kwconf.Value(
-            ['tests'],
+            list(DEFAULT_TYPECHECK_INSTALL_EXTRAS),
             help=ub.paragraph(
                 """
             Dependency groups to install before running type checkers. In
@@ -268,7 +269,19 @@ class XCookieConfig(kwconf.Config):
             in requirements-file mode they name requirements/<group>.txt files.
             This is separate from typecheck_extra_paths: the latter selects
             source targets, while this setting selects dependencies needed to
-            resolve imports while checking them.
+            resolve imports while checking them. Defaults to tests and optional
+            when those groups exist.
+            """
+            ),
+        ),
+        'typecheck_python_versions': kwconf.Value(
+            [],
+            help=ub.paragraph(
+                """
+            Explicit Python major.minor targets for the root type-checking job,
+            e.g. ["3.10", "3.14"]. Each checker runs once per version, using
+            the same installed environment. An empty list keeps the checker's
+            default version inference.
             """
             ),
         ),

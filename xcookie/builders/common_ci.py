@@ -218,7 +218,7 @@ def make_typecheck_parts(self, plan: ci_plan.CIPlan | None = None):
     """
     Return a list of shell commands to run type checkers.
 
-    By default this will run both `mypy` and `ty` (in that order). The
+    Run `ty` and, when tagged, `mypy`. The
     returned value is a list of command strings so callers can adapt it to
     either GitHub Actions (`run` string) or GitLab CI (`script` list).
     """
@@ -273,10 +273,13 @@ def make_typecheck_parts(self, plan: ci_plan.CIPlan | None = None):
     if 'ty' in checkers:
         commands.append('python -m pip install ty')
     commands.extend(dependency_install_commands)
-    if 'mypy' in checkers:
-        commands.append(f'mypy {target_text}')
-    if 'ty' in checkers:
-        commands.append(f'ty check {target_text}')
+    versions = plan.typecheck_python_versions or (None,)
+    for version in versions:
+        version_arg = f' --python-version {version}' if version else ''
+        if 'mypy' in checkers:
+            commands.append(f'mypy{version_arg} {target_text}')
+        if 'ty' in checkers:
+            commands.append(f'ty check{version_arg} {target_text}')
     return commands
 
 
