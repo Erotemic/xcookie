@@ -107,6 +107,19 @@ overwrite the file unless you tell it to regenerate it.  The ``setup.py`` is
 the main example of this, so if you want xcookie to update your setup.py you
 would run ``xcookie generate --regen setup.py``
 
+Select the type checkers used in generated root CI jobs via
+``[tool.xcookie]`` in ``pyproject.toml``::
+
+    typecheck_tools = ["ty", "pyrefly"]
+
+The supported tools are ``ty``, ``mypy``, and ``pyrefly``. An explicit list
+runs exactly those checkers, in order, on both GitHub and GitLab. Use
+``typecheck_tools = []`` to disable type checking without disabling linting.
+The default ``"auto"`` preserves the historical behavior (``ty``, plus
+``mypy`` when tagged); the legacy ``notypes`` tag disables all type checks
+regardless of the selection. Tool-specific settings belong in each checker's
+own configuration (e.g. ``[tool.pyrefly]``).
+
 Generated type-checking jobs install the available ``tests`` and ``optional``
 extras (or requirement-file groups) by default, independently of the runtime
 minimal/full test matrix. Set ``typecheck_install_extras`` to override that

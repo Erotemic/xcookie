@@ -996,14 +996,9 @@ def build_lint_job(
         )
     )
 
-    # Add typechecking commands (mypy + ty by default) unless disabled
-    if 'notypes' not in self.tags:
-        typecheck_cmds = common_ci.make_typecheck_parts(self, plan=plan)
-        # Ensure the script key exists and is a list
-        script_list = lint_job.get('script') or []
-        # Extend script with typecheck commands
-        script_list = list(script_list) + typecheck_cmds
-        lint_job['script'] = script_list
+    typecheck_cmds = common_ci.make_typecheck_parts(self, plan=plan)
+    if typecheck_cmds:
+        lint_job['script'] = list(lint_job['script']) + typecheck_cmds
 
     lint_job = CommentedMap(lint_job)
     _add_yaml_merge(lint_job, common_template)

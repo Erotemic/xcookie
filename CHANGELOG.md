@@ -13,6 +13,9 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 * ``typecheck_python_versions`` configures explicit Python target versions for
   generated root type-checking jobs on GitHub and GitLab.
 
+* ``typecheck_tools`` selects ``ty``, ``mypy``, and/or ``pyrefly`` in root CI
+  jobs on GitHub and GitLab, with legacy defaults preserved.
+
 ### Fixed
 * Type-checking jobs install available ``tests`` and ``optional`` dependency
   groups by default so optional imports resolve. Explicit overrides and the

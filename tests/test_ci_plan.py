@@ -584,3 +584,35 @@ def test_typecheck_python_versions_rejects_invalid_version(tmp_path):
     self.config['typecheck_python_versions'] = ['3.10; echo bad']
     with pytest.raises(ValueError, match='typecheck_python_versions'):
         ci_plan.make_ci_plan(self)
+
+
+@pytest.mark.parametrize(
+    'value, tags, expected',
+    [
+        ('auto', ['github', 'purepy'], ('ty',)),
+        ('auto', ['github', 'purepy', 'mypy'], ('mypy', 'ty')),
+        (['auto'], ['github', 'purepy'], ('ty',)),
+        ('pyrefly', ['github', 'purepy', 'mypy'], ('pyrefly',)),
+        (
+            ['pyrefly', 'ty', 'pyrefly'],
+            ['github', 'purepy'],
+            ('pyrefly', 'ty'),
+        ),
+        ([], ['github', 'purepy', 'mypy'], ()),
+        (['pyrefly'], ['github', 'purepy', 'notypes'], ()),
+    ],
+)
+def test_typecheck_tools_selection(tmp_path, value, tags, expected):
+    self = _make_applier(tmp_path, tags=tags)
+    self.config['typecheck_tools'] = value
+    assert ci_plan.make_ci_plan(self).typecheck_tools == expected
+
+
+@pytest.mark.parametrize(
+    'value', [['pyrfly'], ['ty; echo bad'], ['auto', 'ty'], [1], False]
+)
+def test_invalid_typecheck_tools(tmp_path, value):
+    self = _make_applier(tmp_path)
+    self.config['typecheck_tools'] = value
+    with pytest.raises(ValueError, match='typecheck_tools'):
+        ci_plan.make_ci_plan(self)

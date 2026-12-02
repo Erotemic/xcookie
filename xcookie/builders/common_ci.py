@@ -218,16 +218,13 @@ def make_typecheck_parts(self, plan: ci_plan.CIPlan | None = None):
     """
     Return a list of shell commands to run type checkers.
 
-    Run `ty` and, when tagged, `mypy`. The
-    returned value is a list of command strings so callers can adapt it to
-    either GitHub Actions (`run` string) or GitLab CI (`script` list).
+    The returned commands are shared by GitHub Actions and GitLab CI.
+    An empty checker selection needs neither tools nor project dependencies.
     """
-    checkers = ['ty']
-    if 'mypy' in self.tags:
-        checkers += ['mypy']
-
     if plan is None:
         plan = make_ci_plan(self)
+    if not plan.typecheck_tools:
+        return []
 
     if self.config['use_pyproject_requirements']:
         target = format_pyproject_install_target(
@@ -265,21 +262,31 @@ def make_typecheck_parts(self, plan: ci_plan.CIPlan | None = None):
         if not target.startswith(('/', './', '../')):
             target = './' + target
         targets.append(target)
-    target_text = ' '.join(shlex.quote(target) for target in targets)
-
-    commands = []
-    if 'mypy' in checkers:
-        commands.append('python -m pip install mypy')
-    if 'ty' in checkers:
-        commands.append('python -m pip install ty')
+    commands = [
+        f'python -m pip install {tool}' for tool in plan.typecheck_tools
+    ]
     commands.extend(dependency_install_commands)
-    versions = plan.typecheck_python_versions or (None,)
-    for version in versions:
+    commands.extend(
+        make_checker_commands(
+            plan.typecheck_tools, targets, plan.typecheck_python_versions
+        )
+    )
+    return commands
+
+
+def make_checker_commands(
+    tools: tuple[str, ...],
+    targets: list[str],
+    versions: tuple[str, ...] = (),
+) -> list[str]:
+    """Render validated checker selections and shell-quoted source targets."""
+    target_text = ' '.join(shlex.quote(target) for target in targets)
+    commands = []
+    for version in versions or (None,):
         version_arg = f' --python-version {version}' if version else ''
-        if 'mypy' in checkers:
-            commands.append(f'mypy{version_arg} {target_text}')
-        if 'ty' in checkers:
-            commands.append(f'ty check{version_arg} {target_text}')
+        for tool in tools:
+            prefix = ci_plan.TYPECHECK_COMMANDS[tool]
+            commands.append(f'{prefix}{version_arg} {target_text}')
     return commands
 
 

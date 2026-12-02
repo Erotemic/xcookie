@@ -1280,7 +1280,8 @@ def _collect_test_jobs(self, plan: CIPlan | None = None) -> tuple[str, Mapping]:
             ##
             Run quick linting and typing checks.
             To disable all linting add "linter=false" to the xcookie config.
-            To disable type checks add "notypes" to the xcookie tags.
+            Select type checkers with "typecheck_tools"; use [] or the
+            "notypes" tag to disable them.
             ##
             """
             ),
@@ -1571,10 +1572,8 @@ def lint_job(self, plan: CIPlan | None = None):
         ],
     }
 
-    # TODO: I think we need to install reqs similarly
-    # to how we do it in github here?
-    if 'notypes' not in self.tags:
-        typecheck_cmds = common_ci.make_typecheck_parts(self, plan=plan)
+    typecheck_cmds = common_ci.make_typecheck_parts(self, plan=plan)
+    if typecheck_cmds:
         # GitHub Actions expects a single string for `run` with newlines
         run_text = '\n'.join(typecheck_cmds)
         job['steps'].append({'name': 'Typecheck', 'run': run_text})

@@ -213,6 +213,7 @@ def _build_xcookie_tool_config(self, pyproj_config):
         'license',
         'dev_status',
         'typed',
+        'typecheck_tools',
         'typecheck_extra_paths',
         'typecheck_install_extras',
         'typecheck_python_versions',
@@ -298,6 +299,8 @@ def _build_xcookie_tool_config(self, pyproj_config):
             }
         elif key == 'dev_status':
             should_save = should_save or value != 'planning'
+        elif key == 'typecheck_tools':
+            should_save = should_save or value != 'auto'
         elif key == 'typecheck_extra_paths':
             should_save = should_save or bool(value)
         elif key == 'typecheck_install_extras':

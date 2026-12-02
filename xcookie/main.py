@@ -249,6 +249,18 @@ class XCookieConfig(kwconf.Config):
             """
             ),
         ),
+        'typecheck_tools': kwconf.Value(
+            'auto',
+            nargs='*',
+            help=ub.paragraph(
+                """
+            Type checkers to run in the root lint job: ty, mypy, or pyrefly.
+            An explicit list selects exactly those tools; an empty list
+            disables type checking. Auto preserves the historical default
+            (ty, plus mypy if tagged). The notypes tag disables all type checks.
+            """
+            ),
+        ),
         'typecheck_extra_paths': kwconf.Value(
             [],
             help=ub.paragraph(

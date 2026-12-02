@@ -32,6 +32,14 @@ VariantKey = Literal[
 ]
 DEFAULT_TYPECHECK_INSTALL_EXTRAS = ('tests', 'optional')
 
+# Package names are also the CLI executable names. Store the checker-specific
+# command prefix here so validation and rendering share one supported set.
+TYPECHECK_COMMANDS = {
+    'mypy': 'mypy',
+    'ty': 'ty check',
+    'pyrefly': 'pyrefly check',
+}
+
 DependencyMode = Literal['loose', 'strict']
 TestScope = Literal['minimal', 'full']
 
@@ -462,6 +470,7 @@ class CIPlan:
     ci_source_checks: tuple[CISourceCheck, ...]
     workspace_members: tuple[WorkspaceMember, ...]
     typecheck_python_versions: tuple[str, ...] = ()
+    typecheck_tools: tuple[str, ...] = ('ty',)
 
     def variants_by_key(self) -> dict[VariantKey, TestVariant]:
         return {variant.key: variant for variant in self.test_variants}
@@ -515,7 +524,7 @@ LOCK_REQUIREMENTS_DPATH = DEFAULT_LOCKS_RELPATH.as_posix()
 
 def lock_requirements_name(extras: Iterable[str]) -> str:
     """Return the checked-in lock requirements stem for an extras set."""
-    normalized = _unique(str(extra).strip() for extra in extras)
+    normalized = _unique(extra.strip() for extra in extras)
     if not normalized:
         return 'runtime'
     return '-'.join(normalized)
@@ -546,6 +555,31 @@ def _as_list(value: Any) -> list[str]:
     if isinstance(value, str):
         return [value]
     return [str(item) for item in value]
+
+
+def resolve_typecheck_tools(
+    value: Any, tags: Iterable[str]
+) -> tuple[str, ...]:
+    """Resolve explicit checker selection, preserving legacy tag behavior."""
+    if isinstance(value, str):
+        tools = [value]
+    elif isinstance(value, (list, tuple)):
+        tools = list(value)
+    else:
+        raise ValueError(
+            'typecheck_tools must be auto or a list of checker names'
+        )
+    if tools == ['auto']:
+        tools = ['mypy', 'ty'] if 'mypy' in tags else ['ty']
+    for tool in tools:
+        if not isinstance(tool, str) or tool not in TYPECHECK_COMMANDS:
+            raise ValueError(
+                f'Unknown typecheck_tools entry {tool!r}; '
+                f'choose from {", ".join(TYPECHECK_COMMANDS)}'
+            )
+    if 'notypes' in tags:
+        return ()
+    return _unique(tools)
 
 
 def _load_ci_extras(config: Mapping[str, Any]) -> dict[str, list[str]]:
@@ -747,7 +781,7 @@ def filter_pyproject_extras(
 ) -> tuple[str, ...]:
     """Filter desired extras to those declared by the target pyproject."""
     pyproject_fpath = self.config['repodir'] / 'pyproject.toml'
-    desired = _unique(str(extra) for extra in desired_extras)
+    desired = _unique(desired_extras)
     if not pyproject_fpath.exists():
         # New repo path: nothing to filter against, trust the desired list.
         return desired
@@ -762,7 +796,7 @@ def filter_requirement_groups(
     requirements_dpath = (
         Path(self.repodir) / str(DEFAULT_REQUIREMENTS_RELPATH)
     )
-    desired = _unique(str(group) for group in desired_groups)
+    desired = _unique(desired_groups)
     if not requirements_dpath.exists():
         # New repo path: nothing to filter against, trust the desired list.
         return desired
@@ -889,6 +923,10 @@ def make_ci_plan(self: Any) -> CIPlan:
         variant for variant in variants if variant.key in requested_set
     )
 
+    typecheck_tools = resolve_typecheck_tools(
+        self.config.get('typecheck_tools', 'auto'),
+        self.tags,
+    )
     configured_typecheck_extras = self.config.get(
         'typecheck_install_extras', DEFAULT_TYPECHECK_INSTALL_EXTRAS
     )
@@ -929,6 +967,7 @@ def make_ci_plan(self: Any) -> CIPlan:
         active_test_variants=active_variants,
         typecheck_extras=tuple(typecheck_extras),
         typecheck_python_versions=typecheck_python_versions,
+        typecheck_tools=typecheck_tools,
         sdist_test_extras=tuple(sdist_test_extras),
         ci_artifacts=load_ci_artifacts(self.config),
         ci_source_checks=load_ci_source_checks(self.config),
