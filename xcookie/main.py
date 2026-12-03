@@ -620,16 +620,6 @@ class XCookieConfig(kwconf.Config):
         'yes': kwconf.Value(False, help=ub.paragraph('Say yes to everything')),
     }
 
-    @property
-    def _description(self):
-        """Argparse description, separate from project metadata."""
-        description = getattr(self, '__description__', None)
-        if description is None:
-            description = self.__class__.__doc__
-        if description is not None:
-            description = ub.codeblock(description)
-        return description
-
     def __post_init__(self):
         object.__setattr__(self, 'resolved', resolve_xcookie_config(self))
 

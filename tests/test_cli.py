@@ -31,6 +31,36 @@ def test_generate_help_contains_existing_generator_options() -> None:
     assert 'repodir' in help_text
 
 
+@pytest.mark.parametrize(
+    'config_name, expected_description',
+    [
+        ('XCookieConfig', 'The XCookie CLI'),
+        ('GenerateConfig', 'Generate or update project boilerplate.'),
+    ],
+)
+def test_generator_help_description_is_separate_from_project_metadata(
+    tmp_path, config_name, expected_description
+) -> None:
+    from xcookie.cli import GenerateConfig
+    from xcookie.main import XCookieConfig
+
+    config_cls = {
+        'XCookieConfig': XCookieConfig,
+        'GenerateConfig': GenerateConfig,
+    }[config_name]
+    metadata_description = 'A description of the generated project.'
+    config = config_cls(
+        repodir=tmp_path,
+        tags=['erotemic', 'github', 'purepy'],
+        description=metadata_description,
+    )
+    parser = config.argparse()
+
+    assert config['description'] == metadata_description
+    assert parser.description == expected_description
+    assert expected_description in parser.format_help()
+
+
 def test_generate_dispatch_forwards_explicit_values(monkeypatch) -> None:
     from xcookie.cli import XCookieCLI
     from xcookie.main import XCookieConfig

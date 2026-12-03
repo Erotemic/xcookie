@@ -20,6 +20,8 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 * Type-checking jobs install available ``tests`` and ``optional`` dependency
   groups by default so optional imports resolve. Explicit overrides and the
   minimal-dependency runtime test variants are unchanged.
+* Use kwconf's inherited CLI description property instead of overriding its
+  lazy descriptor, preserving help text and Pyrefly compatibility.
 
 
 ## Version 0.5.2 - Released 2026-11-18
