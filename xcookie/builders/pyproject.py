@@ -4,6 +4,7 @@ import tempfile
 import toml
 import ubelt as ub
 
+from xcookie.builders.ci_plan import DEFAULT_TYPECHECK_INSTALL_EXTRAS
 from xcookie.requirements_layout import RequirementsLayout
 from xcookie.util.util_metadata import coerce_author_entries
 
@@ -212,8 +213,10 @@ def _build_xcookie_tool_config(self, pyproj_config):
         'license',
         'dev_status',
         'typed',
+        'typecheck_tools',
         'typecheck_extra_paths',
         'typecheck_install_extras',
+        'typecheck_python_versions',
         'workspace_members',
         'workspace_sync_versions',
         'ci_prerelease_python_policy',
@@ -296,11 +299,17 @@ def _build_xcookie_tool_config(self, pyproj_config):
             }
         elif key == 'dev_status':
             should_save = should_save or value != 'planning'
+        elif key == 'typecheck_tools':
+            should_save = should_save or value != 'auto'
         elif key == 'typecheck_extra_paths':
             should_save = should_save or bool(value)
         elif key == 'typecheck_install_extras':
             normalized = list(value) if not isinstance(value, str) else [value]
-            should_save = should_save or normalized != ['tests']
+            should_save = should_save or normalized != list(
+                DEFAULT_TYPECHECK_INSTALL_EXTRAS
+            )
+        elif key == 'typecheck_python_versions':
+            should_save = should_save or bool(value)
         elif key == 'workspace_members':
             should_save = should_save or bool(value)
         elif key == 'workspace_sync_versions':

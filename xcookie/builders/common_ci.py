@@ -218,16 +218,13 @@ def make_typecheck_parts(self, plan: ci_plan.CIPlan | None = None):
     """
     Return a list of shell commands to run type checkers.
 
-    By default this will run both `mypy` and `ty` (in that order). The
-    returned value is a list of command strings so callers can adapt it to
-    either GitHub Actions (`run` string) or GitLab CI (`script` list).
+    The returned commands are shared by GitHub Actions and GitLab CI.
+    An empty checker selection needs neither tools nor project dependencies.
     """
-    checkers = ['ty']
-    if 'mypy' in self.tags:
-        checkers += ['mypy']
-
     if plan is None:
         plan = make_ci_plan(self)
+    if not plan.typecheck_tools:
+        return []
 
     if self.config['use_pyproject_requirements']:
         target = format_pyproject_install_target(
@@ -265,18 +262,31 @@ def make_typecheck_parts(self, plan: ci_plan.CIPlan | None = None):
         if not target.startswith(('/', './', '../')):
             target = './' + target
         targets.append(target)
-    target_text = ' '.join(shlex.quote(target) for target in targets)
-
-    commands = []
-    if 'mypy' in checkers:
-        commands.append('python -m pip install mypy')
-    if 'ty' in checkers:
-        commands.append('python -m pip install ty')
+    commands = [
+        f'python -m pip install {tool}' for tool in plan.typecheck_tools
+    ]
     commands.extend(dependency_install_commands)
-    if 'mypy' in checkers:
-        commands.append(f'mypy {target_text}')
-    if 'ty' in checkers:
-        commands.append(f'ty check {target_text}')
+    commands.extend(
+        make_checker_commands(
+            plan.typecheck_tools, targets, plan.typecheck_python_versions
+        )
+    )
+    return commands
+
+
+def make_checker_commands(
+    tools: tuple[str, ...],
+    targets: list[str],
+    versions: tuple[str, ...] = (),
+) -> list[str]:
+    """Render validated checker selections and shell-quoted source targets."""
+    target_text = ' '.join(shlex.quote(target) for target in targets)
+    commands = []
+    for version in versions or (None,):
+        version_arg = f' --python-version {version}' if version else ''
+        for tool in tools:
+            prefix = ci_plan.TYPECHECK_COMMANDS[tool]
+            commands.append(f'{prefix}{version_arg} {target_text}')
     return commands
 
 
@@ -487,6 +497,13 @@ def make_install_and_test_wheel_parts(
     )
 
     if use_lockfile_ci:
+        # uv.lock is the authoritative dependency lock. The per-extra
+        # requirements files are temporary exports, not separately maintained
+        # input files. This also works for a freshly normalized repository
+        # where requirements/locks/*.txt has not been generated or committed.
+        emit_flag = (
+            '--no-emit-workspace' if plan.workspace_members else '--no-emit-project'
+        )
         install_wheel_commands += [
             'LOCK_ARGS=()',
             'if [[ "${USE_UV_LOCK:-false}" == "true" ]]; then',
@@ -494,12 +511,28 @@ def make_install_and_test_wheel_parts(
             '        echo "USE_UV_LOCK=true but LOCK_REQUIREMENTS is empty"',
             '        exit 1',
             '    fi',
-            '    if [[ ! -f "$LOCK_REQUIREMENTS" ]]; then',
-            '        echo "Missing checked-in lock requirements: $LOCK_REQUIREMENTS"',
+            '    if [[ ! -f uv.lock ]]; then',
+            '        echo "Missing uv.lock; run dev/refresh_locks.sh and commit uv.lock"',
             '        exit 1',
             '    fi',
-            '    echo "Using checked-in lock requirements: $LOCK_REQUIREMENTS"',
-            '    cat "$LOCK_REQUIREMENTS"',
+            '    UV_EXPORT_EXTRAS=()',
+            '    if [[ -n "${INSTALL_EXTRAS:-}" ]]; then',
+            '        IFS="," read -r -a UV_EXTRAS <<< "$INSTALL_EXTRAS"',
+            '        for extra in "${UV_EXTRAS[@]}"; do',
+            '            UV_EXPORT_EXTRAS+=(--extra "$extra")',
+            '        done',
+            '    fi',
+            '    mkdir -p "$(dirname "$LOCK_REQUIREMENTS")"',
+            '    echo "Exporting constraints from uv.lock for ${INSTALL_EXTRAS:-runtime}"',
+            # --locked checks freshness; --frozen would silently accept a
+            # stale lock left over from before the packaging migration.
+            join_shell_parts(
+                '    python -m uv export --locked',
+                emit_flag,
+                '--format requirements.txt --no-hashes',
+                '"${UV_EXPORT_EXTRAS[@]}"',
+                '-o "$LOCK_REQUIREMENTS"',
+            ),
             '    LOCK_ARGS=(--constraint "$LOCK_REQUIREMENTS")',
             'fi',
             # uv prefers binary wheels by default; the pip --prefer-binary

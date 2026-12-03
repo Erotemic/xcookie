@@ -98,6 +98,11 @@ class RotateSecretsConfig(kwconf.Config):
 
     __command__ = 'rotate-secrets'
     __default__ = {
+        'backend': kwconf.Value(
+            'all',
+            choices=['all', 'github', 'gitlab'],
+            help='rotate all configured CI backends or only the selected one',
+        ),
         'repodir': kwconf.Value(
             '.', position=1, help='path to the existing repository'
         ),
@@ -130,7 +135,9 @@ class RotateSecretsConfig(kwconf.Config):
             interactive=command_config['interactive'],
             yes=command_config['yes'],
         )
-        rotator = SecretRotator(project_config)
+        rotator = SecretRotator(
+            project_config, backend=command_config['backend']
+        )
         rotator.rotate_secrets()
         return rotator
 

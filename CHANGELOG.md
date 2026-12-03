@@ -5,7 +5,29 @@ We are currently working on porting this changelog to the specifications in
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
-## Version 0.5.1 - Unreleased
+## Version 0.5.3 - Unreleased
+
+### Added
+* ``xcookie secrets --backend=github`` and ``--backend=gitlab`` select a
+  single configured CI provider; the default ``all`` preserves existing rotation.
+* ``typecheck_python_versions`` configures explicit Python target versions for
+  generated root type-checking jobs on GitHub and GitLab.
+
+* ``typecheck_tools`` selects ``ty``, ``mypy``, and/or ``pyrefly`` in root CI
+  jobs on GitHub and GitLab, with legacy defaults preserved.
+
+### Fixed
+* Type-checking jobs install available ``tests`` and ``optional`` dependency
+  groups by default so optional imports resolve. Explicit overrides and the
+  minimal-dependency runtime test variants are unchanged.
+* Use kwconf's inherited CLI description property instead of overriding its
+  lazy descriptor, preserving help text and Pyrefly compatibility.
+
+
+## Version 0.5.2 - Released 2026-11-18
+
+
+## Version 0.5.1 - Released 2026-11-18
 
 ### Added
 * ``xcookie bump`` now supports version-underlined ``CHANGELOG.rst`` files,

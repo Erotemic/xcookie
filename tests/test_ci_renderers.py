@@ -650,3 +650,86 @@ def test_github_workspace_publish_requires_trusted_publishing(tmp_path):
 
     with pytest.raises(ValueError, match='trusted publishing'):
         self.build_github_actions_release()
+
+
+@pytest.mark.parametrize('provider', ['github', 'gitlab'])
+def test_typecheck_rendering_with_optional_deps_and_versions(tmp_path, provider):
+    (tmp_path / 'pyproject.toml').write_text(
+        '[project.optional-dependencies]\ntests = []\noptional = []\n'
+    )
+    self = _make_applier(
+        tmp_path,
+        tags=[provider, 'purepy', 'mypy'],
+        use_pyproject_requirements=True,
+        typecheck_extra_paths=['tests/typecheck/public_api.py'],
+    )
+    self.config['linter'] = True
+    self.config['typecheck_python_versions'] = ['3.10', '3.14', '3.10']
+    if provider == 'github':
+        text = self.build_github_actions_tests()
+    else:
+        text = self.build_gitlab_ci()
+    assert 'pip install --prefer-binary -e ".[tests,optional]"' in text
+    targets = './demo_pkg ./tests/typecheck/public_api.py'
+    for version in ['3.10', '3.14']:
+        assert text.count(f'ty check --python-version {version} {targets}') == 1
+        assert text.count(f'mypy --python-version {version} {targets}') == 1
+
+
+@pytest.mark.parametrize('provider', ['github', 'gitlab'])
+@pytest.mark.parametrize('tools', [['pyrefly'], ['ty', 'pyrefly'], []])
+def test_configurable_typecheck_rendering(tmp_path, provider, tools):
+    (tmp_path / 'pyproject.toml').write_text(
+        '[project.optional-dependencies]\ntests = []\noptional = []\n'
+    )
+    self = _make_applier(
+        tmp_path,
+        tags=[provider, 'purepy', 'mypy'],
+        use_pyproject_requirements=True,
+        typecheck_extra_paths=['tests/typecheck/public api.py'],
+    )
+    self.config['linter'] = True
+    self.config['typecheck_tools'] = tools
+    self.config['typecheck_python_versions'] = ['3.10', '3.15']
+    plan = common_ci.make_ci_plan(self)
+    commands = common_ci.make_typecheck_parts(self, plan=plan)
+    from xcookie.util_yaml import Yaml
+
+    if provider == 'github':
+        text = self.build_github_actions_tests()
+        steps = Yaml.loads(text)['jobs']['lint_job']['steps']
+        rendered_commands = [
+            command
+            for step in steps if step.get('name') == 'Typecheck'
+            for command in step['run'].splitlines()
+        ]
+        assert rendered_commands == commands
+    else:
+        text = self.build_gitlab_ci()
+        script = Yaml.loads(text)['lint']['script']
+        if commands:
+            assert script[-len(commands):] == commands
+        else:
+            assert script[-1] == './run_linter.sh'
+    assert 'flake8' in text or './run_linter.sh' in text
+    for tool in ['ty', 'mypy', 'pyrefly']:
+        assert (f'python -m pip install {tool}' in text) == (tool in tools)
+    target = "./demo_pkg './tests/typecheck/public api.py'"
+    for version in ['3.10', '3.15']:
+        for tool in ['ty', 'pyrefly']:
+            command = f'{tool} check --python-version {version} {target}'
+            assert (command in commands) == (tool in tools)
+    if not tools:
+        assert commands == []
+        if provider == 'github':
+            assert 'name: Typecheck' not in text
+    else:
+        assert 'pip install --prefer-binary -e ".[tests,optional]"' in commands
+
+
+def test_typecheck_tools_legacy_disable_tag(tmp_path):
+    self = _make_applier(tmp_path, tags=['github', 'purepy', 'notypes'])
+    self.config['linter'] = True
+    self.config['typecheck_tools'] = ['pyrefly']
+    assert common_ci.make_typecheck_parts(self) == []
+    assert 'name: Typecheck' not in self.build_github_actions_tests()
