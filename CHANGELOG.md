@@ -8,6 +8,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## Version 0.5.3 - Unreleased
 
 ### Added
+* Source checks can upload successful qualification evidence with `artifact_paths`;
+  generated GitHub checks can also be dispatched manually. These outputs are
+  never release artifacts.
+* Preserve explicit build requirements for purepy in-tree PEP 517 backends.
 * ``xcookie secrets --backend=github`` and ``--backend=gitlab`` select a
   single configured CI provider; the default ``all`` preserves existing rotation.
 * ``typecheck_python_versions`` configures explicit Python target versions for

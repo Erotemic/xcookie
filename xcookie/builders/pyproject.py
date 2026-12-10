@@ -363,6 +363,10 @@ def build_pyproject(self):
         'setuptools.build_meta:__legacy__',
     }
     foreign_binpy_backend = is_binpy and build_backend not in setuptools_backends
+    # A PEP 517 in-tree adapter owns its build requirements. It may wrap
+    # setuptools while deliberately pinning an implementation interface.
+    # Do not append generic requirements to that explicitly owned list.
+    in_tree_backend = bool(pyproj_config['build-system'].get('backend-path'))
 
     # {'tool': {}}
     if is_binpy:
@@ -488,13 +492,8 @@ def build_pyproject(self):
         build_system_requires = list(
             pyproj_config['build-system'].get('requires') or []
         )
-        build_system_requires.extend(
-            [
-                'setuptools>=77',
-                # setuptools_scm[toml]
-                # "wheel>=0.37.1",
-            ]
-        )
+        if not in_tree_backend or not build_system_requires:
+            build_system_requires.append('setuptools>=77')
         pyproj_config['build-system']['requires'] = list(
             ub.oset(build_system_requires)
         )

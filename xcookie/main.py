@@ -530,7 +530,9 @@ class XCookieConfig(kwconf.Config):
                 """
                 Mapping of independent source-level CI checks. Each check may
                 specify name, python_version, setup_commands, commands, env,
-                runner, gitlab_image, shell, and allow_failure. ``shell`` and
+                runner, gitlab_image, shell, allow_failure, and artifact_paths.
+                Artifact paths retain successful validation outputs in CI only;
+                they never participate in release publishing. ``shell`` and
                 ``runner`` are GitHub-specific; ``gitlab_image`` is
                 GitLab-specific. Setup and validation commands share one shell
                 session so native-toolchain environment changes persist. These

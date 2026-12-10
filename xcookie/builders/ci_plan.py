@@ -97,6 +97,7 @@ class CISourceCheck:
     commands: tuple[str, ...]
     env: Mapping[str, str]
     allow_failure: bool
+    artifact_paths: tuple[str, ...] = ()
 
     @property
     def job_key(self) -> str:
@@ -681,6 +682,7 @@ def load_ci_source_checks(
                 commands=commands,
                 env={str(k): str(v) for k, v in env_raw.items()},
                 allow_failure=bool(item.get('allow_failure', False)),
+                artifact_paths=_as_commands(item.get('artifact_paths')),
             )
         )
     return tuple(checks)

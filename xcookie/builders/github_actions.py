@@ -68,6 +68,7 @@ class GitHubActionsRenderer:
         """Render project-owned source checks in their own workflow."""
         name, jobs = _collect_source_check_jobs(self.applier, self.plan)
         on_lines, concurrency_lines = _normal_validation_triggers(self.applier)
+        on_lines = ub.codeblock(on_lines).strip() + '\nworkflow_dispatch:'
         return _render_workflow_text(
             name,
             on_lines,
@@ -1258,6 +1259,15 @@ def build_ci_source_check_job(
             'run': '\n'.join(run_commands),
         }
     )
+    if check.artifact_paths:
+        steps.append(Actions.upload_artifact({
+            'name': f'Upload {check.name} evidence',
+            'with': {
+                'name': check.job_key,
+                'path': '\n'.join(check.artifact_paths),
+                'if-no-files-found': 'error',
+            },
+        }))
     job: dict[str, Any] = {
         'name': check.name,
         'runs-on': check.runner,

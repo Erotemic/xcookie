@@ -194,6 +194,8 @@ def make_gitlab_source_checks(self, plan: CIPlan | None = None) -> str:
         }
         if check.allow_failure:
             job['allow_failure'] = True
+        if check.artifact_paths:
+            job['artifacts'] = {'paths': list(check.artifact_paths)}
         body[f'check/{check.key}'] = CommentedMap(job)
 
     header = ub.codeblock(
