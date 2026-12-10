@@ -4,6 +4,7 @@ import tempfile
 import toml
 import ubelt as ub
 
+from xcookie._toml import loads as toml_loads
 from xcookie.builders.ci_plan import DEFAULT_TYPECHECK_INSTALL_EXTRAS
 from xcookie.requirements_layout import RequirementsLayout
 from xcookie.util.util_metadata import coerce_author_entries
@@ -524,7 +525,7 @@ def build_pyproject(self):
     WITH_COVERAGE = 1
     if WITH_COVERAGE:
         pyproj_config['tool']['coverage'].update(
-            toml.loads(
+            toml_loads(
                 ub.codeblock(
                     """
             [run]
@@ -849,7 +850,15 @@ def build_pyproject(self):
                 str(temp_fpath),
             ]
         )
-        text = temp_fpath.read_text()
+        formatted_text = temp_fpath.read_text()
+
+    # The formatter may change representation, not user-authored policy.
+    # Verify with the same TOML 1.0 reader used by the next generation run.
+    original_config = toml_loads(text).get('tool', {}).get('xcookie', {})
+    formatted_config = toml_loads(formatted_text).get('tool', {}).get('xcookie', {})
+    if formatted_config != original_config:
+        raise ValueError('pyproject-fmt changed tool.xcookie configuration values')
+    text = formatted_text
 
     # Normalize the package name after serialization.
     project_name = pyproj_config.get('project', {}).get('name')

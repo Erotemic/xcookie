@@ -81,10 +81,10 @@ from collections.abc import Sequence
 from typing import Any, cast
 
 import kwconf
-import toml
 import ubelt as ub
 from packaging.version import parse as Version
 
+from xcookie._toml import loads as toml_loads
 from xcookie._vendor.xdev import difftext
 from xcookie.builders.ci_plan import DEFAULT_TYPECHECK_INSTALL_EXTRAS
 from xcookie.patch_plan import PatchPlan, SearchPattern, render_patch_plan
@@ -629,7 +629,7 @@ class XCookieConfig(kwconf.Config):
         pyproject_fpath = self['repodir'] / 'pyproject.toml'
         if pyproject_fpath.exists():
             try:
-                disk_config = toml.loads(pyproject_fpath.read_text())
+                disk_config = toml_loads(pyproject_fpath.read_text())
             except Exception:
                 raise
             return disk_config

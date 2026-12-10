@@ -19,6 +19,7 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 from packaging.utils import canonicalize_name
 
+from xcookie._toml import loads as toml_loads
 from xcookie.requirements_layout import (
     DEFAULT_LOCKS_RELPATH,
     DEFAULT_REQUIREMENTS_RELPATH,
@@ -257,9 +258,7 @@ def load_workspace_members(config: Mapping[str, Any]) -> tuple[WorkspaceMember, 
     root_pyproject = repodir / 'pyproject.toml'
     root_dependency_names: set[str] = set()
     if root_pyproject.exists():
-        import toml
-
-        root_data = toml.loads(root_pyproject.read_text())
+        root_data = toml_loads(root_pyproject.read_text())
         root_dependencies = (
             root_data.get('project', {}).get('dependencies', []) or []
         )
@@ -293,9 +292,7 @@ def load_workspace_members(config: Mapping[str, Any]) -> tuple[WorkspaceMember, 
             raise ValueError(
                 f'workspace member {normalized_relpath!r} has no pyproject.toml'
             )
-        import toml
-
-        data = toml.loads(pyproject_fpath.read_text())
+        data = toml_loads(pyproject_fpath.read_text())
         project = data.get('project', {}) or {}
         pkg_name = project.get('name')
         if not isinstance(pkg_name, str) or not pkg_name:
@@ -438,14 +435,12 @@ def validate_workspace_sync(
                 f'{member.version!r} does not match root version '
                 f'{root_version!r}'
             )
-        import toml
-
         member_pyproject = (
             Path(self.config['repodir']).resolve()
             / member.path
             / 'pyproject.toml'
         )
-        member_data = toml.loads(member_pyproject.read_text())
+        member_data = toml_loads(member_pyproject.read_text())
         member_project = member_data.get('project', {}) or {}
         root_to_member = exact_pin_count(root_project, member.pkg_name)
         member_to_root = exact_pin_count(member_project, root_pkg_name)
