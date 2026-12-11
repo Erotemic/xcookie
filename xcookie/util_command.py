@@ -53,8 +53,8 @@ def find_bash_executable() -> str | None:
 
     candidates = _windows_git_bash_candidates(shutil.which('git'))
     for envvar in ('ProgramFiles', 'ProgramFiles(x86)', 'LocalAppData'):
-        root = os.environ.get(envvar)
-        if root is None:
+        root = os.environ.get(envvar, '')
+        if not root:
             continue
         root_fpath = PureWindowsPath(root)
         if envvar == 'LocalAppData':

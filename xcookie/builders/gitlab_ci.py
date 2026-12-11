@@ -18,6 +18,8 @@ class GitLabCIRenderer:
         self.plan = (
             plan if plan is not None else common_ci.make_ci_plan(applier)
         )
+        if any(artifact.publish_wheels for artifact in getattr(self.plan, 'ci_artifacts', ())):
+            raise ValueError('publish_wheels is not supported by the GitLab renderer')
 
     def render(self) -> str:
         """Render the repository-root GitLab configuration."""
@@ -194,6 +196,8 @@ def make_gitlab_source_checks(self, plan: CIPlan | None = None) -> str:
         }
         if check.allow_failure:
             job['allow_failure'] = True
+        if check.artifact_paths:
+            job['artifacts'] = {'paths': list(check.artifact_paths)}
         body[f'check/{check.key}'] = CommentedMap(job)
 
     header = ub.codeblock(
@@ -996,14 +1000,9 @@ def build_lint_job(
         )
     )
 
-    # Add typechecking commands (mypy + ty by default) unless disabled
-    if 'notypes' not in self.tags:
-        typecheck_cmds = common_ci.make_typecheck_parts(self, plan=plan)
-        # Ensure the script key exists and is a list
-        script_list = lint_job.get('script') or []
-        # Extend script with typecheck commands
-        script_list = list(script_list) + typecheck_cmds
-        lint_job['script'] = script_list
+    typecheck_cmds = common_ci.make_typecheck_parts(self, plan=plan)
+    if typecheck_cmds:
+        lint_job['script'] = list(lint_job['script']) + typecheck_cmds
 
     lint_job = CommentedMap(lint_job)
     _add_yaml_merge(lint_job, common_template)

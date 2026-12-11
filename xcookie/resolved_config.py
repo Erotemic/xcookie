@@ -6,6 +6,7 @@ from typing import Any
 import ubelt as ub
 from packaging.version import parse as Version
 
+from xcookie._toml import loads as toml_loads
 from xcookie.constants import PrereleasePythonPolicy
 from xcookie.requirements_layout import resolve_requirements_package
 
@@ -240,10 +241,8 @@ def _infer_use_setup_py(repodir: ub.Path, *, is_new: bool) -> bool:
 
     pyproject_fpath = repodir / 'pyproject.toml'
     if pyproject_fpath.exists():
-        import toml
-
         try:
-            pyproject = toml.loads(pyproject_fpath.read_text())
+            pyproject = toml_loads(pyproject_fpath.read_text())
         except Exception:
             # Parsing errors are reported later by the normal config loader.
             # Do not silently switch an existing legacy repository to PEP 621.

@@ -4,6 +4,8 @@ import tempfile
 import toml
 import ubelt as ub
 
+from xcookie._toml import loads as toml_loads
+from xcookie.builders.ci_plan import DEFAULT_TYPECHECK_INSTALL_EXTRAS
 from xcookie.requirements_layout import RequirementsLayout
 from xcookie.util.util_metadata import coerce_author_entries
 
@@ -212,8 +214,10 @@ def _build_xcookie_tool_config(self, pyproj_config):
         'license',
         'dev_status',
         'typed',
+        'typecheck_tools',
         'typecheck_extra_paths',
         'typecheck_install_extras',
+        'typecheck_python_versions',
         'workspace_members',
         'workspace_sync_versions',
         'ci_prerelease_python_policy',
@@ -296,11 +300,17 @@ def _build_xcookie_tool_config(self, pyproj_config):
             }
         elif key == 'dev_status':
             should_save = should_save or value != 'planning'
+        elif key == 'typecheck_tools':
+            should_save = should_save or value != 'auto'
         elif key == 'typecheck_extra_paths':
             should_save = should_save or bool(value)
         elif key == 'typecheck_install_extras':
             normalized = list(value) if not isinstance(value, str) else [value]
-            should_save = should_save or normalized != ['tests']
+            should_save = should_save or normalized != list(
+                DEFAULT_TYPECHECK_INSTALL_EXTRAS
+            )
+        elif key == 'typecheck_python_versions':
+            should_save = should_save or bool(value)
         elif key == 'workspace_members':
             should_save = should_save or bool(value)
         elif key == 'workspace_sync_versions':
@@ -354,6 +364,10 @@ def build_pyproject(self):
         'setuptools.build_meta:__legacy__',
     }
     foreign_binpy_backend = is_binpy and build_backend not in setuptools_backends
+    # A PEP 517 in-tree adapter owns its build requirements. It may wrap
+    # setuptools while deliberately pinning an implementation interface.
+    # Do not append generic requirements to that explicitly owned list.
+    in_tree_backend = bool(pyproj_config['build-system'].get('backend-path'))
 
     # {'tool': {}}
     if is_binpy:
@@ -479,13 +493,8 @@ def build_pyproject(self):
         build_system_requires = list(
             pyproj_config['build-system'].get('requires') or []
         )
-        build_system_requires.extend(
-            [
-                'setuptools>=77',
-                # setuptools_scm[toml]
-                # "wheel>=0.37.1",
-            ]
-        )
+        if not in_tree_backend or not build_system_requires:
+            build_system_requires.append('setuptools>=77')
         pyproj_config['build-system']['requires'] = list(
             ub.oset(build_system_requires)
         )
@@ -516,7 +525,7 @@ def build_pyproject(self):
     WITH_COVERAGE = 1
     if WITH_COVERAGE:
         pyproj_config['tool']['coverage'].update(
-            toml.loads(
+            toml_loads(
                 ub.codeblock(
                     """
             [run]
@@ -841,7 +850,15 @@ def build_pyproject(self):
                 str(temp_fpath),
             ]
         )
-        text = temp_fpath.read_text()
+        formatted_text = temp_fpath.read_text()
+
+    # The formatter may change representation, not user-authored policy.
+    # Verify with the same TOML 1.0 reader used by the next generation run.
+    original_config = toml_loads(text).get('tool', {}).get('xcookie', {})
+    formatted_config = toml_loads(formatted_text).get('tool', {}).get('xcookie', {})
+    if formatted_config != original_config:
+        raise ValueError('pyproject-fmt changed tool.xcookie configuration values')
+    text = formatted_text
 
     # Normalize the package name after serialization.
     project_name = pyproj_config.get('project', {}).get('name')

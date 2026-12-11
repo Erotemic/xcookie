@@ -62,3 +62,32 @@ def test_windows_bash_resolution_rejects_unconfigured_wsl(monkeypatch):
     monkeypatch.delenv('LocalAppData', raising=False)
 
     assert find_bash_executable() is None
+
+
+@pytest.mark.parametrize(
+    'envvar, root, git_bash',
+    [
+        (
+            'ProgramFiles',
+            r'C:\Program Files',
+            r'C:\Program Files\Git\bin\bash.exe',
+        ),
+        (
+            'LocalAppData',
+            r'C:\Users\demo\AppData\Local',
+            r'C:\Users\demo\AppData\Local\Programs\Git\bin\bash.exe',
+        ),
+    ],
+)
+def test_windows_bash_resolution_from_environment(
+    monkeypatch, envvar, root, git_bash
+):
+    monkeypatch.setattr(util_command.sys, 'platform', 'win32')
+    monkeypatch.setattr(util_command.shutil, 'which', lambda name: None)
+    monkeypatch.setattr(
+        util_command.os.path, 'isfile', lambda path: path == git_bash
+    )
+    for name in ('ProgramFiles', 'ProgramFiles(x86)', 'LocalAppData'):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(envvar, root)
+    assert find_bash_executable() == git_bash

@@ -107,6 +107,27 @@ overwrite the file unless you tell it to regenerate it.  The ``setup.py`` is
 the main example of this, so if you want xcookie to update your setup.py you
 would run ``xcookie generate --regen setup.py``
 
+Select the type checkers used in generated root CI jobs via
+``[tool.xcookie]`` in ``pyproject.toml``::
+
+    typecheck_tools = ["ty", "pyrefly"]
+
+The supported tools are ``ty``, ``mypy``, and ``pyrefly``. An explicit list
+runs exactly those checkers, in order, on both GitHub and GitLab. Use
+``typecheck_tools = []`` to disable type checking without disabling linting.
+The default ``"auto"`` preserves the historical behavior (``ty``, plus
+``mypy`` when tagged); the legacy ``notypes`` tag disables all type checks
+regardless of the selection. Tool-specific settings belong in each checker's
+own configuration (e.g. ``[tool.pyrefly]``).
+
+Generated type-checking jobs install the available ``tests`` and ``optional``
+extras (or requirement-file groups) by default, independently of the runtime
+minimal/full test matrix. Set ``typecheck_install_extras`` to override that
+list, for example to include a project's ``linting`` dependencies. Set
+``typecheck_extra_paths`` to include downstream typing contracts, and optionally
+set ``typecheck_python_versions`` to explicit major.minor target versions. These
+are checker targets, not separate Python installation environments.
+
 Documentation refresh is also a separate maintenance command:
 
 .. code:: bash
@@ -119,6 +140,16 @@ option:
 .. code:: bash
 
     xcookie rotate-secrets
+    xcookie secrets --backend=github  # Skip GitLab, even in dual-host repos
+    xcookie secrets --backend=gitlab
+
+Without a backend, or with ``--backend=all``, rotation covers every configured
+CI provider. Selecting a backend does not modify the repository's CI tags or
+configuration, and an unconfigured backend is rejected. The selected setup
+helper may still update and stage local secret configuration and GPG metadata.
+With GPG enabled and
+``encrypted_repo`` transport, rotation still rewrites shared local encrypted
+key artifacts; any other provider consuming those files needs matching keys.
 
 The command loads the repository's xcookie configuration, prints the commands
 it plans to run, and asks for confirmation before executing them.
