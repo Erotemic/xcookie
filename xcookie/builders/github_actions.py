@@ -2775,6 +2775,75 @@ def test_wheels_job(self, needs=None, plan: CIPlan | None = None):
     return job
 
 
+def optional_wheel_merge_script(keys: Sequence[str]) -> str:
+    """Validate project-owned native wheels before they enter publication.
+
+    Keep the deployment-side script stdlib-only. The build job owns target
+    qualification (including ABI audit and installed-wheel tests); this gate
+    prevents wrong distributions, raw Linux tags, collisions, or missing
+    output from being routed into the root package's publication pipeline.
+    """
+    body = r'''
+from email.parser import BytesParser
+from itertools import product
+from pathlib import Path
+import re
+import shutil
+import zipfile
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def wheel_identity(path):
+    require(path.suffix == '.whl', f'Not a wheel: {path}')
+    base, py, abi, plat = path.stem.rsplit('-', 3)
+    parts = base.split('-')
+    require(len(parts) in (2, 3), f'Invalid wheel filename: {path}')
+    with zipfile.ZipFile(path) as zf:
+        metadata, = [n for n in zf.namelist() if n.endswith('.dist-info/METADATA')]
+        wheel, = [n for n in zf.namelist() if n.endswith('.dist-info/WHEEL')]
+        require(metadata.rsplit('/', 1)[0] == wheel.rsplit('/', 1)[0],
+                f'Mismatched dist-info: {path}')
+        meta = BytesParser().parsebytes(zf.read(metadata))
+        info = BytesParser().parsebytes(zf.read(wheel))
+    tags = {'-'.join(t) for t in product(py.split('.'), abi.split('.'), plat.split('.'))}
+    require(set(info.get_all('Tag', ())) == tags, f'Filename/WHEEL tag mismatch: {path}')
+    name, version = meta.get('Name'), meta.get('Version')
+    require(bool(name and version), f'Missing wheel name/version: {path}')
+    normalize = lambda s: re.sub(r'[-_.]+', '-', s).lower()
+    require(normalize(name) == normalize(parts[0]), f'Filename/METADATA name mismatch: {path}')
+    # Both filename and metadata identities must match the universal wheel.
+    return (tuple(parts[:2]), normalize(name), version), plat, info.get('Root-Is-Purelib')
+
+
+wheelhouse = Path('wheelhouse')
+pure, = wheelhouse.glob('*-py3-none-any.whl')
+expected, platform_tag, purelib = wheel_identity(pure)
+require(purelib == 'true', 'Expected a pure universal root wheel')
+planned = {}
+for key in KEYS:
+    paths = sorted(p for p in (Path('optional_wheels') / key).rglob('*') if p.is_file())
+    require(bool(paths), f'No wheels from required artifact {key}')
+    for path in paths:
+        identity, platform_tag, purelib = wheel_identity(path)
+        require(identity == expected, f'Wrong package/version: {path}')
+        require(purelib == 'false', f'Expected a platform wheel: {path}')
+        require(all(p != 'any' and not p.startswith('linux_') for p in platform_tag.split('.')),
+                f'Non-portable platform tag: {path}')
+        require(path.name not in planned and not (wheelhouse / path.name).exists(),
+                f'Duplicate wheel filename: {path.name}')
+        planned[path.name] = path
+# No publication-directory mutation until every artifact validates.
+for name, path in planned.items():
+    shutil.copyfile(path, wheelhouse / name)
+    print('Qualified wheel:', name)
+'''
+    return "python - <<'PY'\nKEYS = " + repr(list(keys)) + '\n' + body.strip() + '\nPY'
+
+
 def build_deploy(
     self,
     mode='live',
@@ -2798,6 +2867,8 @@ def build_deploy(
         >>> print(text)
     """
 
+    optional_wheels = tuple(a for a in release_artifacts if a.publish_wheels)
+    release_artifacts = tuple(a for a in release_artifacts if not a.publish_wheels)
     enable_gpg = self.config['enable_gpg']
 
     use_trusted_publishing = trusted_publishing_enabled(
@@ -3059,7 +3130,8 @@ def build_deploy(
         if self.config['deploy_pypi'] and not use_trusted_publishing:
             run = [
                 f'{self.SYSTEM_PIP_INSTALL} urllib3 requests[security] twine -U',
-                'twine upload --username __token__ --password "$TWINE_PASSWORD" --repository-url "$TWINE_REPOSITORY_URL" --skip-existing --verbose || {{ echo "failed to twine upload" ; exit 1; }}',
+                'shopt -s nullglob',
+                'twine upload --username __token__ --password "$TWINE_PASSWORD" --repository-url "$TWINE_REPOSITORY_URL" wheelhouse/*.whl wheelhouse/*.zip wheelhouse/*.tar.gz --skip-existing --verbose || { echo "failed to twine upload" ; exit 1; }',
             ]
         else:
             run = []
@@ -3091,6 +3163,18 @@ def build_deploy(
         ),
     ]
     deploy_steps += sdist_wheel_steps
+    for artifact in optional_wheels:
+        deploy_steps.append(Actions.download_artifact({
+            'name': f'Download {artifact.name}',
+            'with': {'name': artifact.release_artifact_name,
+                     'path': f'optional_wheels/{artifact.key}'},
+        }))
+    if optional_wheels:
+        deploy_steps.append({
+            'name': 'Validate and merge optional Python wheels',
+            'shell': 'bash',
+            'run': optional_wheel_merge_script([a.key for a in optional_wheels]),
+        })
     for artifact in release_artifacts:
         deploy_steps.append(
             Actions.download_artifact(
@@ -3311,6 +3395,7 @@ def build_github_release(
         https://github.com/softprops/action-gh-release
         https://github.com/softprops/action-gh-release/issues/20#issuecomment-572245945
     """
+    release_artifacts = tuple(a for a in release_artifacts if not a.publish_wheels)
     condition = (
         "github.event_name == 'push' && "
         "github.ref == 'refs/heads/release'"

@@ -563,6 +563,9 @@ class XCookieConfig(kwconf.Config):
             the artifact participates in the release workflow. The project
             owns the build implementation; xcookie owns the CI/release plumbing.
             GitHub Actions is the first supported renderer for this feature.
+            On purepy projects, publish_wheels=true with explicit release=true
+            and wheel-only release_paths adds qualified platform wheels of the
+            same distribution to the standard PyPI publication pipeline.
             """
             ),
         ),

@@ -121,6 +121,7 @@ class CIArtifact:
     release_paths: tuple[str, ...]
     test: bool
     release: bool
+    publish_wheels: bool = False
 
     @property
     def job_key(self) -> str:
@@ -689,6 +690,8 @@ def load_ci_artifacts(config: Mapping[str, Any]) -> tuple[CIArtifact, ...]:
     The artifact build itself remains in the target repository. xcookie only
     renders the checkout/setup/build/upload plumbing and, for release artifacts,
     carries the produced files through signing and GitHub release creation.
+    Explicit publish_wheels additionally routes qualified wheels of the root
+    purepy distribution through its ordinary Python publication pipeline.
     """
     raw = config.get('ci_artifacts')
     if not raw:
@@ -724,6 +727,17 @@ def load_ci_artifacts(config: Mapping[str, Any]) -> tuple[CIArtifact, ...]:
 
         release_paths = _as_commands(item.get('release_paths'))
         release = bool(item.get('release', bool(release_paths)))
+        publish_wheels = item.get('publish_wheels', False)
+        if type(publish_wheels) is not bool:
+            raise ValueError(f'ci_artifacts[{key!r}].publish_wheels must be boolean')
+        if publish_wheels:
+            if item.get('release') is not True or not release_paths:
+                raise ValueError('publish_wheels requires explicit release=true and release_paths')
+            if not all(path.endswith('.whl') for path in release_paths):
+                raise ValueError('publish_wheels release_paths must select only .whl files')
+            tags = config.get('tags', ()) or ()
+            if 'purepy' not in tags or 'gitlab' in tags:
+                raise ValueError('publish_wheels requires the GitHub purepy release pipeline')
         if release and not release_paths:
             release_paths = artifact_paths
 
@@ -752,6 +766,7 @@ def load_ci_artifacts(config: Mapping[str, Any]) -> tuple[CIArtifact, ...]:
                 release_paths=release_paths,
                 test=bool(item.get('test', True)),
                 release=release,
+                publish_wheels=publish_wheels,
             )
         )
     return tuple(artifacts)

@@ -8,6 +8,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## Version 0.5.3 - Unreleased
 
 ### Added
+* GitHub purepy projects can explicitly route qualified additional Python
+  platform wheels through the normal publication pipeline using
+  `ci_artifacts.<key>.publish_wheels`; the universal wheel remains required.
+  Validate distribution identity, tags, and unique filenames before merging.
 * Source checks can upload successful qualification evidence with `artifact_paths`;
   generated GitHub checks can also be dispatched manually. These outputs are
   never release artifacts.

@@ -18,6 +18,8 @@ class GitLabCIRenderer:
         self.plan = (
             plan if plan is not None else common_ci.make_ci_plan(applier)
         )
+        if any(artifact.publish_wheels for artifact in getattr(self.plan, 'ci_artifacts', ())):
+            raise ValueError('publish_wheels is not supported by the GitLab renderer')
 
     def render(self) -> str:
         """Render the repository-root GitLab configuration."""
