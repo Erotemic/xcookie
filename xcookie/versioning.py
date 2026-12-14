@@ -8,11 +8,12 @@ import datetime as datetime_mod
 import re
 from typing import Literal
 
-import toml
 import ubelt as ub
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
+
+from xcookie._toml import loads as toml_loads
 
 
 _RELATIVE_BUMPS = {'major', 'minor', 'patch', 'micro'}
@@ -254,7 +255,7 @@ def find_version_source(
                     f'Cannot find version: {pyproject_path} does not exist'
                 )
             return None
-        data = toml.loads(pyproject_path.read_text())
+        data = toml_loads(pyproject_path.read_text())
 
     project = data.get('project', {})
     static_version = project.get('version')
@@ -539,7 +540,7 @@ def _load_workspace_sync_config(repodir: ub.Path) -> tuple[bool, list[str], dict
     pyproject_path = repodir / 'pyproject.toml'
     if not pyproject_path.exists():
         return False, [], {}
-    data = toml.loads(pyproject_path.read_text())
+    data = toml_loads(pyproject_path.read_text())
     xcookie = data.get('tool', {}).get('xcookie', {}) or {}
     sync = bool(xcookie.get('workspace_sync_versions', False))
     members = xcookie.get('workspace_members', []) or []
@@ -665,7 +666,7 @@ def _plan_local_version_mirror_edits(
     pyproject_path = repodir / 'pyproject.toml'
     if not pyproject_path.exists():
         return tuple()
-    data = toml.loads(pyproject_path.read_text())
+    data = toml_loads(pyproject_path.read_text())
     project = data.get('project', {}) or {}
     tool = data.get('tool', {}) or {}
     xcookie_config = tool.get('xcookie', {}) or {}
@@ -777,7 +778,7 @@ def _plan_local_version_mirror_edits(
     if isinstance(manifest_path, str) and manifest_path:
         cargo_path = (repodir / manifest_path).resolve()
         if cargo_path.exists() and cargo_path not in seen_paths:
-            cargo_data = toml.loads(cargo_path.read_text())
+            cargo_data = toml_loads(cargo_path.read_text())
             cargo_version = (cargo_data.get('package', {}) or {}).get('version')
             if cargo_version == source.version:
                 additional.append(
@@ -832,7 +833,7 @@ def _plan_workspace_version_edits(
             raise RuntimeError(
                 f'workspace member {relpath!r} has no pyproject.toml'
             )
-        member_data = toml.loads(member_pyproject.read_text())
+        member_data = toml_loads(member_pyproject.read_text())
         member_project = member_data.get('project', {}) or {}
         member_pkg_name = member_project.get('name')
         if not isinstance(member_pkg_name, str):

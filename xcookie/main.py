@@ -81,11 +81,12 @@ from collections.abc import Sequence
 from typing import Any, cast
 
 import kwconf
-import toml
 import ubelt as ub
 from packaging.version import parse as Version
 
+from xcookie._toml import loads as toml_loads
 from xcookie._vendor.xdev import difftext
+from xcookie.builders.ci_plan import DEFAULT_TYPECHECK_INSTALL_EXTRAS
 from xcookie.patch_plan import PatchPlan, SearchPattern, render_patch_plan
 from xcookie.resolved_config import resolve_xcookie_config
 from xcookie.staging import apply_template_context
@@ -248,6 +249,18 @@ class XCookieConfig(kwconf.Config):
             """
             ),
         ),
+        'typecheck_tools': kwconf.Value(
+            'auto',
+            nargs='*',
+            help=ub.paragraph(
+                """
+            Type checkers to run in the root lint job: ty, mypy, or pyrefly.
+            An explicit list selects exactly those tools; an empty list
+            disables type checking. Auto preserves the historical default
+            (ty, plus mypy if tagged). The notypes tag disables all type checks.
+            """
+            ),
+        ),
         'typecheck_extra_paths': kwconf.Value(
             [],
             help=ub.paragraph(
@@ -260,7 +273,7 @@ class XCookieConfig(kwconf.Config):
             ),
         ),
         'typecheck_install_extras': kwconf.Value(
-            ['tests'],
+            list(DEFAULT_TYPECHECK_INSTALL_EXTRAS),
             help=ub.paragraph(
                 """
             Dependency groups to install before running type checkers. In
@@ -268,7 +281,19 @@ class XCookieConfig(kwconf.Config):
             in requirements-file mode they name requirements/<group>.txt files.
             This is separate from typecheck_extra_paths: the latter selects
             source targets, while this setting selects dependencies needed to
-            resolve imports while checking them.
+            resolve imports while checking them. Defaults to tests and optional
+            when those groups exist.
+            """
+            ),
+        ),
+        'typecheck_python_versions': kwconf.Value(
+            [],
+            help=ub.paragraph(
+                """
+            Explicit Python major.minor targets for the root type-checking job,
+            e.g. ["3.10", "3.14"]. Each checker runs once per version, using
+            the same installed environment. An empty list keeps the checker's
+            default version inference.
             """
             ),
         ),
@@ -505,7 +530,9 @@ class XCookieConfig(kwconf.Config):
                 """
                 Mapping of independent source-level CI checks. Each check may
                 specify name, python_version, setup_commands, commands, env,
-                runner, gitlab_image, shell, and allow_failure. ``shell`` and
+                runner, gitlab_image, shell, allow_failure, and artifact_paths.
+                Artifact paths retain successful validation outputs in CI only;
+                they never participate in release publishing. ``shell`` and
                 ``runner`` are GitHub-specific; ``gitlab_image`` is
                 GitLab-specific. Setup and validation commands share one shell
                 session so native-toolchain environment changes persist. These
@@ -536,6 +563,9 @@ class XCookieConfig(kwconf.Config):
             the artifact participates in the release workflow. The project
             owns the build implementation; xcookie owns the CI/release plumbing.
             GitHub Actions is the first supported renderer for this feature.
+            On purepy projects, publish_wheels=true with explicit release=true
+            and wheel-only release_paths adds qualified platform wheels of the
+            same distribution to the standard PyPI publication pipeline.
             """
             ),
         ),
@@ -595,16 +625,6 @@ class XCookieConfig(kwconf.Config):
         'yes': kwconf.Value(False, help=ub.paragraph('Say yes to everything')),
     }
 
-    @property
-    def _description(self):
-        """Argparse description, separate from project metadata."""
-        description = getattr(self, '__description__', None)
-        if description is None:
-            description = self.__class__.__doc__
-        if description is not None:
-            description = ub.codeblock(description)
-        return description
-
     def __post_init__(self):
         object.__setattr__(self, 'resolved', resolve_xcookie_config(self))
 
@@ -612,7 +632,7 @@ class XCookieConfig(kwconf.Config):
         pyproject_fpath = self['repodir'] / 'pyproject.toml'
         if pyproject_fpath.exists():
             try:
-                disk_config = toml.loads(pyproject_fpath.read_text())
+                disk_config = toml_loads(pyproject_fpath.read_text())
             except Exception:
                 raise
             return disk_config
@@ -1578,9 +1598,9 @@ class TemplateApplier:
         """Build ``dev/refresh_locks.sh``.
 
         The script regenerates ``uv.lock`` from ``pyproject.toml`` and re-exports
-        the ``requirements/locks/<extras>.txt`` files referenced by the strict
-        CI variants in the active CI plan.  Generated content is deterministic:
-        one ``uv export`` invocation per unique extras combo.
+        convenience ``requirements/locks/<extras>.txt`` files. Strict CI jobs
+        export constraints directly from ``uv.lock``, so these exported files
+        need not be checked in. One export is generated per extras combo.
         """
         from xcookie.builders import common_ci, ci_plan
         from xcookie.requirements_layout import RequirementsLayout
@@ -1636,10 +1656,10 @@ class TemplateApplier:
         header = ub.codeblock(
             f"""
             #!/usr/bin/env bash
-            # Regenerate uv.lock and the pinned lock files in requirements/locks/.
+            # Regenerate uv.lock and optional per-extra requirements exports.
             #
-            # Run this whenever a dependency in pyproject.toml changes so the
-            # strict CI variants install the same versions you tested locally.
+            # Commit uv.lock after dependency or Python support changes. CI
+            # exports its strict constraints from this authoritative lockfile.
             {package_note}#
             # This script is generated by xcookie; see
             # xcookie/main.py:build_refresh_locks_sh.  Manual edits will be

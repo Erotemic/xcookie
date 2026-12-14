@@ -327,3 +327,28 @@ def test_github_project_artifact_survives_ci_and_release_generation(tmp_path):
     plan = ci_model.make_release_plan(self, provider='github')
     assert 'build_windows_installer' in plan.build_job_keys
     assert 'release_artifacts/**/*' in plan.artifact_globs
+
+
+def test_github_optional_wheels_route_through_normal_publication(tmp_path):
+    from xcookie.util_yaml import Yaml
+    artifacts = {'rust': dict(name='Qualified Rust', build_command='qualify-native',
+        artifact_paths=['dist/*.whl', 'dist/report.json'], release=True,
+        release_paths=['dist/*.whl'], publish_wheels=True)}
+    self = _make_applier(tmp_path, tags=['github', 'purepy', 'nosrcdist'],
+                         deploy=True, trusted=True, ci_artifacts=artifacts)
+    jobs = Yaml.loads(self.build_github_actions_release())['jobs']
+    assert jobs['build_rust']['steps'][-1]['with']['path'] == 'dist/*.whl'
+    for key in ['test_deploy', 'live_deploy']:
+        job = jobs[key]
+        assert 'build_rust' in job['needs']
+        steps = job['steps']
+        download = next(s for s in steps if s.get('name') == 'Download Qualified Rust')
+        assert download['with']['path'] == 'optional_wheels/rust'
+        merge = next(i for i, s in enumerate(steps) if s.get('name') == 'Validate and merge optional Python wheels')
+        publish = next(i for i, s in enumerate(steps) if 'pypa/gh-action-pypi-publish' in s.get('uses', ''))
+        assert merge < publish
+        assert not any(s.get('with', {}).get('name') == 'deploy_extra_artifacts' for s in steps)
+    assert not any(s.get('with', {}).get('name') == 'deploy_extra_artifacts' for s in jobs['release']['steps'])
+    plan = ci_model.make_release_plan(self, provider='github')
+    assert 'build_rust' in plan.build_job_keys
+    assert 'release_artifacts/**/*' not in plan.artifact_globs

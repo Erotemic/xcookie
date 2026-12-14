@@ -79,7 +79,6 @@ def difftext(
     if context_lines is None:
         diff_lines = all_diff_lines
     else:
-        context_lines = int(context_lines)
         if context_lines < 0:
             raise ValueError('context_lines must be nonnegative or None')
 

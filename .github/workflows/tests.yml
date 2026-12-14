@@ -9,18 +9,15 @@ name: PurePyCI
 on:
   push:
     # Restricting push triggers to the default branch avoids running
-    # the whole pipeline twice (push + pull_request events) for every
-    # push to a PR branch. Feature branches are covered by the
-    # pull_request trigger; release branches and tags are handled by
-    # release.yml.
+    # validation twice (push + pull_request events) for every push to a PR
+    # branch. Feature branches are covered by pull_request; release refs are
+    # handled by release.yml.
     branches: [ main ]
   pull_request:
     branches: [ main ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Superseded runs on the same ref are cancelled; deploy-bearing refs
-  # never trigger this workflow (release.yml owns them).
   cancel-in-progress: true
 
 jobs:
@@ -28,16 +25,17 @@ jobs:
     ##
     # Run quick linting and typing checks.
     # To disable all linting add "linter=false" to the xcookie config.
-    # To disable type checks add "notypes" to the xcookie tags.
+    # Select type checkers with "typecheck_tools"; use [] or the
+    # "notypes" tag to disable them.
     ##
     runs-on: ubuntu-latest
     steps:
     - name: Checkout source
       uses: actions/checkout@v6.0.2
-    - name: Set up Python 3.14 for linting
+    - name: Set up Python 3.15 for linting
       uses: actions/setup-python@v6.2.0
       with:
-        python-version: '3.14'
+        python-version: '3.15'
     - name: Install dependencies
       run: |-
         python -m pip install pip uv -U
@@ -49,8 +47,10 @@ jobs:
     - name: Typecheck
       run: |-
         python -m pip install ty
-        pip install -r requirements/runtime.txt
+        python -m pip install pyrefly
+        pip install -r requirements/runtime.txt -r requirements/tests.txt -r requirements/optional.txt
         ty check ./xcookie
+        pyrefly check ./xcookie
   build_and_test_sdist:
     ##
     # Build the pure python package from source and test it in the
@@ -61,10 +61,10 @@ jobs:
     steps:
     - name: Checkout source
       uses: actions/checkout@v6.0.2
-    - name: Set up Python 3.14
+    - name: Set up Python 3.15
       uses: actions/setup-python@v6.2.0
       with:
-        python-version: '3.14'
+        python-version: '3.15'
     - name: Upgrade pip
       run: |-
         python -m pip install pip uv -U
@@ -74,7 +74,7 @@ jobs:
       shell: bash
       run: |-
         python -m pip install pip uv -U
-        python -m uv pip install setuptools>=0.8 wheel build twine
+        python -m uv pip install "setuptools>=77" wheel build twine
         python -m build --sdist --outdir wheelhouse
         python -m twine check ./wheelhouse/xcookie*.tar.gz
     - name: Install sdist
@@ -132,7 +132,7 @@ jobs:
         os:
         - ubuntu-latest
         python-version:
-        - '3.14'
+        - '3.15'
         arch:
         - auto
     steps:
@@ -146,7 +146,7 @@ jobs:
       shell: bash
       run: |-
         python -m pip install pip uv -U
-        python -m uv pip install setuptools>=0.8 wheel build twine
+        python -m uv pip install "setuptools>=77" wheel build twine
         python -m build --wheel --outdir wheelhouse
         python -m twine check ./wheelhouse/xcookie*.whl
     - name: Show built files
@@ -196,7 +196,7 @@ jobs:
           check-latest: 'false'
           use-lockfile: 'true'
           lock-requirements: requirements/locks/tests.txt
-        - python-version: '3.14'
+        - python-version: '3.15'
           install-extras: tests,optional
           os: ubuntu-latest
           arch: auto
@@ -204,7 +204,7 @@ jobs:
           check-latest: 'false'
           use-lockfile: 'true'
           lock-requirements: requirements/locks/tests-optional.txt
-        - python-version: '3.14'
+        - python-version: '3.15'
           install-extras: tests,optional
           os: macOS-latest
           arch: auto
@@ -212,7 +212,7 @@ jobs:
           check-latest: 'false'
           use-lockfile: 'true'
           lock-requirements: requirements/locks/tests-optional.txt
-        - python-version: '3.14'
+        - python-version: '3.15'
           install-extras: tests,optional
           os: windows-latest
           arch: auto
@@ -220,14 +220,14 @@ jobs:
           check-latest: 'false'
           use-lockfile: 'true'
           lock-requirements: requirements/locks/tests-optional.txt
-        - python-version: '3.14'
+        - python-version: '3.15'
           install-extras: tests
           os: macOS-latest
           arch: auto
           allow-prereleases: 'false'
           check-latest: 'false'
           use-lockfile: 'false'
-        - python-version: '3.14'
+        - python-version: '3.15'
           install-extras: tests
           os: windows-latest
           arch: auto
@@ -273,8 +273,8 @@ jobs:
           install-extras: tests,optional
           os: ubuntu-latest
           arch: auto
-          allow-prereleases: 'true'
-          check-latest: 'true'
+          allow-prereleases: 'false'
+          check-latest: 'false'
           use-lockfile: 'false'
         - python-version: '3.10'
           install-extras: tests,optional
@@ -315,8 +315,8 @@ jobs:
           install-extras: tests,optional
           os: macOS-latest
           arch: auto
-          allow-prereleases: 'true'
-          check-latest: 'true'
+          allow-prereleases: 'false'
+          check-latest: 'false'
           use-lockfile: 'false'
         - python-version: '3.10'
           install-extras: tests,optional
@@ -357,8 +357,8 @@ jobs:
           install-extras: tests,optional
           os: windows-latest
           arch: auto
-          allow-prereleases: 'true'
-          check-latest: 'true'
+          allow-prereleases: 'false'
+          check-latest: 'false'
           use-lockfile: 'false'
     steps:
     - name: Checkout source
@@ -404,7 +404,7 @@ jobs:
         echo "Installing helpers: update pip"
         python -m pip install pip uv -U
         echo "Installing helpers: setuptools"
-        python -m uv pip install --resolution=highest setuptools>=0.8 setuptools_scm wheel build -U
+        python -m uv pip install --resolution=highest "setuptools>=77" setuptools_scm wheel build -U
         echo "Installing helpers: tomli and pkginfo"
         python -m uv pip install --resolution=highest tomli pkginfo packaging
         export WHEEL_FPATH=$(python -c "if 1:
@@ -447,12 +447,20 @@ jobs:
                 echo "USE_UV_LOCK=true but LOCK_REQUIREMENTS is empty"
                 exit 1
             fi
-            if [[ ! -f "$LOCK_REQUIREMENTS" ]]; then
-                echo "Missing checked-in lock requirements: $LOCK_REQUIREMENTS"
+            if [[ ! -f uv.lock ]]; then
+                echo "Missing uv.lock; run dev/refresh_locks.sh and commit uv.lock"
                 exit 1
             fi
-            echo "Using checked-in lock requirements: $LOCK_REQUIREMENTS"
-            cat "$LOCK_REQUIREMENTS"
+            UV_EXPORT_EXTRAS=()
+            if [[ -n "${INSTALL_EXTRAS:-}" ]]; then
+                IFS="," read -r -a UV_EXTRAS <<< "$INSTALL_EXTRAS"
+                for extra in "${UV_EXTRAS[@]}"; do
+                    UV_EXPORT_EXTRAS+=(--extra "$extra")
+                done
+            fi
+            mkdir -p "$(dirname "$LOCK_REQUIREMENTS")"
+            echo "Exporting constraints from uv.lock for ${INSTALL_EXTRAS:-runtime}"
+            python -m uv export --locked --no-emit-project --format requirements.txt --no-hashes "${UV_EXPORT_EXTRAS[@]}" -o "$LOCK_REQUIREMENTS"
             LOCK_ARGS=(--constraint "$LOCK_REQUIREMENTS")
         fi
         python -m uv pip install --prerelease=allow "${LOCK_ARGS[@]}" "${INSTALL_TARGET}"
@@ -480,7 +488,7 @@ jobs:
         running the pytest command inside the workspace
         ---
         "
-        python -m pytest --verbose -p pytester -p no:doctest --xdoctest --cov-config ../pyproject.toml --cov-report term --durations=100 --cov="$MOD_NAME" "$MOD_DPATH" ../tests
+        python -m pytest --verbose --xdoctest --cov-config ../pyproject.toml --cov-report term --durations=100 --cov="$MOD_NAME" "$MOD_DPATH" ../tests
         echo "pytest command finished, moving the coverage file to the repo root"
         ls -al
         # Move coverage file to a new name
@@ -508,5 +516,3 @@ jobs:
       with:
         file: ./coverage.xml
         token: ${{ secrets.CODECOV_TOKEN }}
-
-

@@ -9,36 +9,22 @@ import ubelt as ub
 
 from xcookie.publishing import trusted_publishing_enabled
 from xcookie.util_command import make_command_queue
-from xcookie.vcs.url import GitURL
+from xcookie.vcs.github_target import resolve_github_repo
 
 
 class SecretRotator:
     """Rotate configured CI secrets for an existing xcookie repository."""
 
-    def __init__(self, config: Any) -> None:
+    def __init__(self, config: Any, *, backend: str = 'all') -> None:
+        if backend not in {'all', 'github', 'gitlab'}:
+            raise ValueError(f'Unknown secret rotation backend: {backend!r}')
         self.config = config
         self.repodir = ub.Path(config['repodir'])
+        self.backend = backend
 
     def _configured_github_repo_full_name(self) -> str | None:
-        """Return ``owner/repo`` for an explicitly configured GitHub URL."""
-        candidate_urls = [
-            self.config.get('github_url', None),
-            self.config.get('url', None),
-        ]
-        for url in candidate_urls:
-            if not isinstance(url, str) or not url:
-                continue
-            try:
-                info = GitURL(url).info
-            except (IndexError, ValueError):
-                continue
-            if info.get('host', '').lower() != 'github.com':
-                continue
-            owner = info.get('group', '')
-            repo_name = info.get('repo_name', '').removesuffix('.git')
-            if owner and repo_name:
-                return f'{owner}/{repo_name}'
-        return None
+        """Resolve the repository independently of secret credentials."""
+        return resolve_github_repo(self.config, self.repodir)
 
     def _github_org_environ(self) -> str:
         """Resolve the org-specific GitHub environment export function."""
@@ -70,10 +56,32 @@ class SecretRotator:
 
     def _secret_rotation_backends(self) -> list[dict[str, Any]]:
         """Determine the CI backends whose secrets should be rotated."""
-        tags = self.config['tags']
-        backends = []
+        tags = set(self.config['tags'])
+        configured = []
+        if {'github', 'erotemic', 'pyutils'} & tags:
+            configured.append('github')
+        if {'gitlab', 'kitware'} & tags:
+            configured.append('gitlab')
+        if not configured:
+            raise ValueError(
+                'No known CI backend in tags; expected one of '
+                '{github, erotemic, pyutils, gitlab, kitware}. '
+                f'Got tags={sorted(tags)!r}'
+            )
+        if self.backend == 'all':
+            selected = configured
+        elif self.backend in configured:
+            selected = [self.backend]
+        else:
+            raise ValueError(
+                f'Secret rotation backend {self.backend!r} is not configured; '
+                f'available backends: {configured!r}'
+            )
 
-        if {'github', 'erotemic', 'pyutils'} & set(tags):
+        # Select before resolving credentials and remotes: problems with
+        # an unselected provider must not prevent rotation on the other.
+        backends = []
+        if 'github' in selected:
             backends.append(
                 {
                     'name': 'github',
@@ -85,7 +93,7 @@ class SecretRotator:
                 }
             )
 
-        if {'gitlab', 'kitware'} & set(tags):
+        if 'gitlab' in selected:
             backends.append(
                 {
                     'name': 'gitlab',
@@ -96,12 +104,6 @@ class SecretRotator:
                 }
             )
 
-        if not backends:
-            raise Exception(
-                'No known CI backend in tags; expected one of '
-                '{github, erotemic, pyutils, gitlab, kitware}. '
-                f'Got tags={tags!r}'
-            )
         return backends
 
     def rotate_secrets(self) -> None:
@@ -136,14 +138,16 @@ class SecretRotator:
             )
             if is_github and backend.get('repo_full_name'):
                 repo_full_name = shlex.quote(backend['repo_full_name'])
+                # The caller's GH_REPO takes precedence over config and
+                # remote inference, including in older generated scripts.
                 script.sync().submit(
-                    f'export GH_REPO={repo_full_name}', log=False
+                    'if [[ -z "${GH_REPO:-}" ]]; then '
+                    f'export GH_REPO={repo_full_name}; fi',
+                    log=False,
                 )
-                # Older generated setup_secrets.sh files only inspect origin.
-                # Override their helper so xcookie secrets works immediately
-                # for a GitLab-primary checkout with an explicit GitHub mirror.
                 script.sync().submit(
-                    "github_repo_full_name(){ printf '%s' \"$GH_REPO\"; }",
+                    'github_repo_full_name(){ '
+                    "printf '%s' \"${GH_REPO#github.com/}\"; }",
                     log=False,
                 )
             script.sync().submit(f'{environ_export}', log=False)
@@ -188,5 +192,11 @@ class SecretRotator:
                 script.sync().submit(f'{upload_secret_cmd}', log=False)
 
         script.rprint()
+        if self.backend != 'all' and enable_gpg and not use_direct_gpg:
+            print(
+                'Note: encrypted_repo GPG rotation rewrites shared local '
+                'encrypted key artifacts. Other CI backends using those '
+                'artifacts may need a matching CI_SECRET.'
+            )
         if self.config.confirm('Ready to rotate secrets?'):
             script.run()

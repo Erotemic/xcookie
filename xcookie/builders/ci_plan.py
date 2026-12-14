@@ -19,6 +19,7 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 from packaging.utils import canonicalize_name
 
+from xcookie._toml import loads as toml_loads
 from xcookie.requirements_layout import (
     DEFAULT_LOCKS_RELPATH,
     DEFAULT_REQUIREMENTS_RELPATH,
@@ -30,6 +31,16 @@ VariantKey = Literal[
     'minimal-strict',
     'full-strict',
 ]
+DEFAULT_TYPECHECK_INSTALL_EXTRAS = ('tests', 'optional')
+
+# Package names are also the CLI executable names. Store the checker-specific
+# command prefix here so validation and rendering share one supported set.
+TYPECHECK_COMMANDS = {
+    'mypy': 'mypy',
+    'ty': 'ty check',
+    'pyrefly': 'pyrefly check',
+}
+
 DependencyMode = Literal['loose', 'strict']
 TestScope = Literal['minimal', 'full']
 
@@ -65,11 +76,10 @@ class TestVariant:
 
     @property
     def use_lockfile(self) -> bool:
-        """Whether this variant should install from the checked-in lockfile.
+        """Whether this variant should install using the checked-in uv.lock.
 
-        In pyproject-only mode, the old ``*-strict`` extras are replaced by a
-        checked-in lockfile. Loose jobs resolve normally, while strict jobs
-        export dependency constraints from ``uv.lock``.
+        In pyproject-only mode, strict jobs export constraints directly from
+        ``uv.lock`` at installation time. Loose jobs resolve normally.
         """
         return self.is_strict
 
@@ -88,6 +98,7 @@ class CISourceCheck:
     commands: tuple[str, ...]
     env: Mapping[str, str]
     allow_failure: bool
+    artifact_paths: tuple[str, ...] = ()
 
     @property
     def job_key(self) -> str:
@@ -110,6 +121,7 @@ class CIArtifact:
     release_paths: tuple[str, ...]
     test: bool
     release: bool
+    publish_wheels: bool = False
 
     @property
     def job_key(self) -> str:
@@ -247,9 +259,7 @@ def load_workspace_members(config: Mapping[str, Any]) -> tuple[WorkspaceMember, 
     root_pyproject = repodir / 'pyproject.toml'
     root_dependency_names: set[str] = set()
     if root_pyproject.exists():
-        import toml
-
-        root_data = toml.loads(root_pyproject.read_text())
+        root_data = toml_loads(root_pyproject.read_text())
         root_dependencies = (
             root_data.get('project', {}).get('dependencies', []) or []
         )
@@ -283,9 +293,7 @@ def load_workspace_members(config: Mapping[str, Any]) -> tuple[WorkspaceMember, 
             raise ValueError(
                 f'workspace member {normalized_relpath!r} has no pyproject.toml'
             )
-        import toml
-
-        data = toml.loads(pyproject_fpath.read_text())
+        data = toml_loads(pyproject_fpath.read_text())
         project = data.get('project', {}) or {}
         pkg_name = project.get('name')
         if not isinstance(pkg_name, str) or not pkg_name:
@@ -428,14 +436,12 @@ def validate_workspace_sync(
                 f'{member.version!r} does not match root version '
                 f'{root_version!r}'
             )
-        import toml
-
         member_pyproject = (
             Path(self.config['repodir']).resolve()
             / member.path
             / 'pyproject.toml'
         )
-        member_data = toml.loads(member_pyproject.read_text())
+        member_data = toml_loads(member_pyproject.read_text())
         member_project = member_data.get('project', {}) or {}
         root_to_member = exact_pin_count(root_project, member.pkg_name)
         member_to_root = exact_pin_count(member_project, root_pkg_name)
@@ -460,6 +466,8 @@ class CIPlan:
     ci_artifacts: tuple[CIArtifact, ...]
     ci_source_checks: tuple[CISourceCheck, ...]
     workspace_members: tuple[WorkspaceMember, ...]
+    typecheck_python_versions: tuple[str, ...] = ()
+    typecheck_tools: tuple[str, ...] = ('ty',)
 
     def variants_by_key(self) -> dict[VariantKey, TestVariant]:
         return {variant.key: variant for variant in self.test_variants}
@@ -502,7 +510,7 @@ def uses_pyproject_dependency_mode(self: Any) -> bool:
 
 
 def uses_lockfile_ci(self: Any) -> bool:
-    """Return True when CI should use checked-in lock constraints."""
+    """Return True when CI should export constraints from checked-in uv.lock."""
     return bool(
         uses_pyproject_dependency_mode(self) and self.config.get('use_uv')
     )
@@ -513,7 +521,7 @@ LOCK_REQUIREMENTS_DPATH = DEFAULT_LOCKS_RELPATH.as_posix()
 
 def lock_requirements_name(extras: Iterable[str]) -> str:
     """Return the checked-in lock requirements stem for an extras set."""
-    normalized = _unique(str(extra).strip() for extra in extras)
+    normalized = _unique(extra.strip() for extra in extras)
     if not normalized:
         return 'runtime'
     return '-'.join(normalized)
@@ -544,6 +552,31 @@ def _as_list(value: Any) -> list[str]:
     if isinstance(value, str):
         return [value]
     return [str(item) for item in value]
+
+
+def resolve_typecheck_tools(
+    value: Any, tags: Iterable[str]
+) -> tuple[str, ...]:
+    """Resolve explicit checker selection, preserving legacy tag behavior."""
+    if isinstance(value, str):
+        tools = [value]
+    elif isinstance(value, (list, tuple)):
+        tools = list(value)
+    else:
+        raise ValueError(
+            'typecheck_tools must be auto or a list of checker names'
+        )
+    if tools == ['auto']:
+        tools = ['mypy', 'ty'] if 'mypy' in tags else ['ty']
+    for tool in tools:
+        if not isinstance(tool, str) or tool not in TYPECHECK_COMMANDS:
+            raise ValueError(
+                f'Unknown typecheck_tools entry {tool!r}; '
+                f'choose from {", ".join(TYPECHECK_COMMANDS)}'
+            )
+    if 'notypes' in tags:
+        return ()
+    return _unique(tools)
 
 
 def _load_ci_extras(config: Mapping[str, Any]) -> dict[str, list[str]]:
@@ -645,6 +678,7 @@ def load_ci_source_checks(
                 commands=commands,
                 env={str(k): str(v) for k, v in env_raw.items()},
                 allow_failure=bool(item.get('allow_failure', False)),
+                artifact_paths=_as_commands(item.get('artifact_paths')),
             )
         )
     return tuple(checks)
@@ -656,6 +690,8 @@ def load_ci_artifacts(config: Mapping[str, Any]) -> tuple[CIArtifact, ...]:
     The artifact build itself remains in the target repository. xcookie only
     renders the checkout/setup/build/upload plumbing and, for release artifacts,
     carries the produced files through signing and GitHub release creation.
+    Explicit publish_wheels additionally routes qualified wheels of the root
+    purepy distribution through its ordinary Python publication pipeline.
     """
     raw = config.get('ci_artifacts')
     if not raw:
@@ -691,6 +727,17 @@ def load_ci_artifacts(config: Mapping[str, Any]) -> tuple[CIArtifact, ...]:
 
         release_paths = _as_commands(item.get('release_paths'))
         release = bool(item.get('release', bool(release_paths)))
+        publish_wheels = item.get('publish_wheels', False)
+        if type(publish_wheels) is not bool:
+            raise ValueError(f'ci_artifacts[{key!r}].publish_wheels must be boolean')
+        if publish_wheels:
+            if item.get('release') is not True or not release_paths:
+                raise ValueError('publish_wheels requires explicit release=true and release_paths')
+            if not all(path.endswith('.whl') for path in release_paths):
+                raise ValueError('publish_wheels release_paths must select only .whl files')
+            tags = config.get('tags', ()) or ()
+            if 'purepy' not in tags or 'gitlab' in tags:
+                raise ValueError('publish_wheels requires the GitHub purepy release pipeline')
         if release and not release_paths:
             release_paths = artifact_paths
 
@@ -719,6 +766,7 @@ def load_ci_artifacts(config: Mapping[str, Any]) -> tuple[CIArtifact, ...]:
                 release_paths=release_paths,
                 test=bool(item.get('test', True)),
                 release=release,
+                publish_wheels=publish_wheels,
             )
         )
     return tuple(artifacts)
@@ -745,7 +793,7 @@ def filter_pyproject_extras(
 ) -> tuple[str, ...]:
     """Filter desired extras to those declared by the target pyproject."""
     pyproject_fpath = self.config['repodir'] / 'pyproject.toml'
-    desired = _unique(str(extra) for extra in desired_extras)
+    desired = _unique(desired_extras)
     if not pyproject_fpath.exists():
         # New repo path: nothing to filter against, trust the desired list.
         return desired
@@ -760,7 +808,7 @@ def filter_requirement_groups(
     requirements_dpath = (
         Path(self.repodir) / str(DEFAULT_REQUIREMENTS_RELPATH)
     )
-    desired = _unique(str(group) for group in desired_groups)
+    desired = _unique(desired_groups)
     if not requirements_dpath.exists():
         # New repo path: nothing to filter against, trust the desired list.
         return desired
@@ -887,10 +935,23 @@ def make_ci_plan(self: Any) -> CIPlan:
         variant for variant in variants if variant.key in requested_set
     )
 
+    typecheck_tools = resolve_typecheck_tools(
+        self.config.get('typecheck_tools', 'auto'),
+        self.tags,
+    )
     configured_typecheck_extras = self.config.get(
-        'typecheck_install_extras', ['tests']
+        'typecheck_install_extras', DEFAULT_TYPECHECK_INSTALL_EXTRAS
     )
     desired_typecheck_extras = _as_list(configured_typecheck_extras)
+    typecheck_python_versions = _unique(
+        _as_list(self.config.get('typecheck_python_versions', []))
+    )
+    for version in typecheck_python_versions:
+        if re.fullmatch(r'[0-9]+\.[0-9]+', version) is None:
+            raise ValueError(
+                'typecheck_python_versions entries must be major.minor '
+                f'strings, got {version!r}'
+            )
     if use_pyproject_requirements:
         desired_sdist_extras = ['tests']
         if 'cv2' in self.tags:
@@ -917,6 +978,8 @@ def make_ci_plan(self: Any) -> CIPlan:
         test_variants=tuple(variants),
         active_test_variants=active_variants,
         typecheck_extras=tuple(typecheck_extras),
+        typecheck_python_versions=typecheck_python_versions,
+        typecheck_tools=typecheck_tools,
         sdist_test_extras=tuple(sdist_test_extras),
         ci_artifacts=load_ci_artifacts(self.config),
         ci_source_checks=load_ci_source_checks(self.config),

@@ -114,6 +114,12 @@ overrides = [ { module = [
   "ubelt",
 ], ignore_missing_imports = true } ]
 
+[tool.pyrefly]
+# Preserve the existing mypy migration baseline; check the package by default.
+preset = "legacy"
+project-includes = ["xcookie"]
+ignore-missing-imports = ["*"]
+
 [tool.ty]
 rules.unused-type-ignore-comment = "ignore"
 rules.import-not-found = "ignore"
@@ -154,6 +160,7 @@ report.omit = [
 ]
 
 [tool.xcookie]
+typecheck_tools = ["ty", "pyrefly"]
 tags = [
   "erotemic",
   "github",

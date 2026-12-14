@@ -703,7 +703,8 @@ def make_release_plan(
         make_release_artifact_globs(self, wheelhouse_dpath)
     )
     if provider == 'github' and any(
-        artifact.release for artifact in ci_plan.load_ci_artifacts(self.config)
+        artifact.release and not artifact.publish_wheels
+        for artifact in ci_plan.load_ci_artifacts(self.config)
     ):
         artifact_globs.append('release_artifacts/**/*')
 

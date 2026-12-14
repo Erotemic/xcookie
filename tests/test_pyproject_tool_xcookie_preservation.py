@@ -276,7 +276,9 @@ def test_pyproject_preserves_workspace_and_typecheck_settings(tmp_path):
                         'mod_name': 'demo_mod',
                         'repo_name': 'demo_mod',
                         'min_python': '3.11',
+                        'typecheck_tools': ['pyrefly', 'ty'],
                         'typecheck_install_extras': ['tests', 'helm'],
+                        'typecheck_python_versions': ['3.11', '3.14'],
                         'workspace_members': ['packages/demo-theory'],
                         'workspace_sync_versions': True,
                     }
@@ -311,6 +313,79 @@ version = "2.0.0"
     applier.setup()
     data = toml.loads((applier.staging_dpath / 'pyproject.toml').read_text())
     block = data['tool']['xcookie']
+    assert block['typecheck_tools'] == ['pyrefly', 'ty']
     assert block['typecheck_install_extras'] == ['tests', 'helm']
+    assert block['typecheck_python_versions'] == ['3.11', '3.14']
     assert block['workspace_members'] == ['packages/demo-theory']
     assert block['workspace_sync_versions'] is True
+
+
+def test_typecheck_settings_persist_only_when_explicit(tmp_path):
+    from xcookie.builders.pyproject import _build_xcookie_tool_config
+    from xcookie.main import TemplateApplier, XCookieConfig
+
+    config = XCookieConfig(
+        repodir=tmp_path,
+        tags=['github', 'purepy'],
+        interactive=False,
+    )
+    applier = TemplateApplier(config)
+    default = _build_xcookie_tool_config(applier, {})
+    assert 'typecheck_tools' not in default
+    assert 'typecheck_install_extras' not in default
+    assert 'typecheck_python_versions' not in default
+    config['typecheck_tools'] = []
+    config['typecheck_install_extras'] = ['tests']
+    config['typecheck_python_versions'] = ['3.10', '3.14']
+    explicit = _build_xcookie_tool_config(applier, {})
+    assert explicit['typecheck_tools'] == []
+    assert explicit['typecheck_install_extras'] == ['tests']
+    assert explicit['typecheck_python_versions'] == ['3.10', '3.14']
+
+
+def test_typecheck_tools_and_pyrefly_settings_roundtrip(tmp_path):
+    from xcookie.main import TemplateApplier, XCookieConfig
+
+    (tmp_path / 'pyproject.toml').write_text(
+        '''
+[tool.xcookie]
+mod_name = "demo_pkg"
+repo_name = "demo_pkg"
+tags = ["github", "purepy"]
+typecheck_tools = ["pyrefly", "ty"]
+
+[tool.pyrefly]
+project-includes = ["demo_pkg"]
+python-version = "3.10"
+
+[tool.pyrefly.errors]
+bad-return = "warn"
+'''.lstrip()
+    )
+    config = XCookieConfig.load_from_cli_and_pyproject(
+        argv=0,
+        repodir=tmp_path,
+        interactive=False,
+        use_vcs=False,
+        use_setup_py=False,
+    )
+    applier = TemplateApplier(config)
+    applier._presetup()
+    original = toml.loads((tmp_path / 'pyproject.toml').read_text())
+    generated = toml.loads(applier.build_pyproject())
+    assert generated['tool']['xcookie']['typecheck_tools'] == ['pyrefly', 'ty']
+    assert generated['tool']['pyrefly'] == original['tool']['pyrefly']
+
+    # CLI overrides must also persist the empty list, rather than fall back
+    # to the legacy default on the next generation.
+    config = XCookieConfig.load_from_cli_and_pyproject(
+        argv=['--typecheck_tools'],
+        repodir=tmp_path,
+        interactive=False,
+        use_vcs=False,
+        use_setup_py=False,
+    )
+    applier = TemplateApplier(config)
+    applier._presetup()
+    generated = toml.loads(applier.build_pyproject())
+    assert generated['tool']['xcookie']['typecheck_tools'] == []

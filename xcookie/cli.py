@@ -10,6 +10,7 @@ import kwconf
 from xcookie import __version__
 from xcookie.docs import DocsRefresher
 from xcookie.main import TemplateApplier, XCookieConfig
+from xcookie.publishing_setup import PublishingSetup
 from xcookie.secrets import SecretRotator
 from xcookie.versioning import VersionBumper
 
@@ -98,6 +99,11 @@ class RotateSecretsConfig(kwconf.Config):
 
     __command__ = 'rotate-secrets'
     __default__ = {
+        'backend': kwconf.Value(
+            'all',
+            choices=['all', 'github', 'gitlab'],
+            help='rotate all configured CI backends or only the selected one',
+        ),
         'repodir': kwconf.Value(
             '.', position=1, help='path to the existing repository'
         ),
@@ -130,9 +136,49 @@ class RotateSecretsConfig(kwconf.Config):
             interactive=command_config['interactive'],
             yes=command_config['yes'],
         )
-        rotator = SecretRotator(project_config)
+        rotator = SecretRotator(
+            project_config, backend=command_config['backend']
+        )
         rotator.rotate_secrets()
         return rotator
+
+
+class SetupPublishingConfig(kwconf.Config):
+    """Ensure GitHub environments for PyPI and TestPyPI Trusted Publishing."""
+
+    __command__ = 'setup-publishing'
+    __default__ = {
+        'repodir': kwconf.Value(
+            '.', position=1, help='path to the existing repository'
+        ),
+        'repo': kwconf.Value(
+            None, help='override the GitHub target with owner/repo'
+        ),
+        'dry_run': kwconf.Value(
+            False, isflag=True, help='print setup details without network access'
+        ),
+    }
+
+    @classmethod
+    def main(
+        cls,
+        argv: int | bool | str | Sequence[str] | None = False,
+        strict: bool = True,
+        autocomplete: bool | str = 'auto',
+        **kwargs: Any,
+    ) -> PublishingSetup:
+        command_config = cls.cli(
+            argv=_normalize_cli_argv(argv),
+            data=kwargs,
+            strict=strict,
+            autocomplete=autocomplete,
+        )
+        project_config = XCookieConfig.load_from_cli_and_pyproject(
+            argv=False, repodir=command_config['repodir']
+        )
+        setup = PublishingSetup(project_config, repo=command_config['repo'])
+        setup.setup(dry_run=command_config['dry_run'])
+        return setup
 
 
 class BumpConfig(kwconf.Config):
@@ -190,6 +236,7 @@ class XCookieCLI(kwconf.ModalCLI):
     generate = kwconf.ModalValue(GenerateConfig, alias=['g'])
     bump = kwconf.ModalValue(BumpConfig, alias=['b'])
     refresh_docs = kwconf.ModalValue(RefreshDocsConfig, alias=['docs'])
+    setup_publishing = kwconf.ModalValue(SetupPublishingConfig)
     rotate_secrets = kwconf.ModalValue(
         RotateSecretsConfig, alias=['secrets']
     )

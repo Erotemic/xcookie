@@ -100,12 +100,12 @@ def is_prerelease_python_version(version: str) -> bool:
     corresponding major.minor Python series has shipped a stable release.
     """
     try:
-        parsed = Version(str(version))
+        parsed = Version(version)
     except InvalidVersion:
         parsed = None
     if parsed is not None and (parsed.is_prerelease or parsed.is_devrelease):
         return True
-    version_parts = str(version).split('.')
+    version_parts = version.split('.')
     version_key = '.'.join(version_parts[:2])
     for info in KNOWN_PYTHON_VERSION_INFO:
         if info['version'] == version_key:
