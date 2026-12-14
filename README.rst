@@ -154,6 +154,28 @@ key artifacts; any other provider consuming those files needs matching keys.
 The command loads the repository's xcookie configuration, prints the commands
 it plans to run, and asks for confirmation before executing them.
 
+Trusted Publishing setup is independent of GPG signing and secret rotation:
+
+.. code:: bash
+
+    xcookie setup-publishing
+    xcookie setup-publishing ~/code/my-project --dry-run
+    xcookie setup-publishing --repo=MyOrg/my-project
+
+Run this after generating the GitHub release workflow with Trusted Publishing
+and PyPI deployment enabled. Authenticate GitHub CLI with ``gh auth login``
+using an account with permission to manage repository environments. The command
+creates missing ``testpypi`` and ``pypi`` environments and leaves existing
+ones unchanged, including their secrets and protection rules. It does not set
+branch restrictions or required reviewers: review those in GitHub settings.
+
+The command prints the publisher registration fields and account/project links
+for both package indices, including publishable workspace members. Register
+or verify these publishers manually on each index; the command does not access
+or modify your PyPI accounts. The target is resolved from project metadata and
+Git remotes, with ``GH_REPO`` or ``--repo`` available as explicit overrides.
+``--dry-run`` performs local validation only.
+
 .. |CircleCI| image:: https://circleci.com/gh/Erotemic/xcookie.svg?style=svg
     :target: https://circleci.com/gh/Erotemic/xcookie
 
